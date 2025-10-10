@@ -39,7 +39,9 @@ class FileExplorer(QDockWidget):
     file_execute_requested = Signal(str)
     
     CODE_EXTENSIONS = [
-            "*.py", 
+            "*.py",
+            "*.java",
+            "*.js", "*.jsx", "*.ts", "*.tsx",
             "*.c", "*.h",
             "*.cpp", "*.cxx", "*.cc", "*.c++", "*.hpp", "*.hxx", "*.hh", "*.h++",
             "*.txt", "*.md", "*.json", "*.xml", 

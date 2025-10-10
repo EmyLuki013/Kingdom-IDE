@@ -1,10 +1,14 @@
-from PySide6.QtGui import QFont, QTextCursor, QColor, QPainter, QTextFormat, QTextCursor
-from PySide6.QtWidgets import (QWidget, QPlainTextEdit , QVBoxLayout,
+from PySide6.QtGui import QFont, QTextCursor, QColor, QPainter, QTextFormat
+from PySide6.QtWidgets import (QWidget, QPlainTextEdit, QVBoxLayout,
                               QFileDialog, QStatusBar)
 from PySide6.QtCore import Qt, QTimer, QSize, QRect
 import os
 
-from highlighter import PythonHighlighter
+from .highlighters.python_highlighter import PythonHighlighter
+from .highlighters.cpp_highlighter import CppHighlighter
+from .highlighters.javascript_highlighter import JavaScriptHighlighter
+from .highlighters.java_highlighter import JavaHighlighter
+from .highlighters.c_highlighter import CHighlighter
 
 class LineNumberArea(QWidget):
     def __init__(self, editor):
@@ -22,7 +26,17 @@ class CodeEditor(QPlainTextEdit):
         super().__init__()
         self.setFont(QFont("Consolas", 12))
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.highlighter = PythonHighlighter(self.document())
+        
+        self.highlighters = {
+            '.py': PythonHighlighter,
+            '.cpp': CppHighlighter, '.cc': CppHighlighter, '.cxx': CppHighlighter, '.h': CppHighlighter, '.hpp': CppHighlighter,
+            '.c': CHighlighter,
+            '.js': JavaScriptHighlighter, '.jsx': JavaScriptHighlighter, '.ts': JavaScriptHighlighter, '.tsx': JavaScriptHighlighter,
+            '.java': JavaHighlighter,
+        }
+        
+        self.current_highlighter = None
+        self.current_language = None
         
         self.line_number_area = LineNumberArea(self)
         self.blockCountChanged.connect(self.update_line_number_area_width)
@@ -47,6 +61,36 @@ class CodeEditor(QPlainTextEdit):
         self.document().contentsChanged.connect(self._on_modification_change)
         
         self.setup_scrollbar_style()
+    
+    def set_language(self, file_extension):
+        """Define o highlighter baseado na extensão do arquivo"""
+        if self.current_highlighter:
+            self.current_highlighter.setDocument(None)
+        
+        highlighter_class = self.highlighters.get(file_extension.lower())
+        if highlighter_class:
+            self.current_highlighter = highlighter_class(self.document())
+            self.current_language = file_extension
+        else:
+            self.current_highlighter = None
+            self.current_language = None
+    
+    def get_supported_languages(self):
+        """Retorna a lista de linguagens suportadas"""
+        extensions = {}
+        for ext, highlighter in self.highlighters.items():
+            lang_name = highlighter.__name__.replace('Highlighter', '')
+            if ext not in extensions:
+                extensions[ext] = lang_name
+        return extensions
+    
+    def detect_language_from_filename(self, filename):
+        """Detecta a linguagem baseada no nome do arquivo"""
+        if not filename:
+            return None
+        
+        _, ext = os.path.splitext(filename)
+        return ext.lower()
     
     def line_number_area_width(self):
         digits = len(str(max(1, self.blockCount())))
@@ -115,7 +159,6 @@ class CodeEditor(QPlainTextEdit):
             color: #D4D4D4;
             selection-background-color: #264F78;
         }
-        /* ... restante do estilo ... */
         """
         self.setStyleSheet(self.styleSheet() + scrollbar_style)
     

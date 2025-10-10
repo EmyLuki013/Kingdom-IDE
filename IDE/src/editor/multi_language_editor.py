@@ -1,10 +1,10 @@
-from PySide6.QtWidgets import (QWidget, QPlainTextEdit , QVBoxLayout,
-                              QFileDialog, QStatusBar)
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QFileDialog, 
+                              QStatusBar, QMessageBox)
 import os
 
 from editor.code_editor import CodeEditor
 
-class PythonEditor(QWidget):
+class MultiLanguageEditor(QWidget):
     def __init__(self):
         super().__init__()
         layout = QVBoxLayout()
@@ -38,9 +38,15 @@ class PythonEditor(QWidget):
         """)
     
     def update_title(self, modified=False):
-        title = "Editor"
+        title = "Editor Multi-Linguagem"
         if self.current_file:
             title = os.path.basename(self.current_file)
+            lang_ext = self.editor.detect_language_from_filename(self.current_file)
+            if lang_ext:
+                lang_name = self.editor.highlighters.get(lang_ext, None)
+                if lang_name:
+                    lang_name = lang_name.__name__.replace('Highlighter', '')
+                    title += f" ({lang_name})"
         if modified:
             title += " *"
         self.setWindowTitle(title)
@@ -63,7 +69,9 @@ class PythonEditor(QWidget):
     def clear(self):
         self.editor.clear()
         self.current_file = None
+        self.editor.set_language(None)
         self.status_bar.showMessage("Editor limpo")
+        self.update_title()
     
     def detect_file_encoding(self, file_path):
         import chardet
@@ -107,6 +115,12 @@ class PythonEditor(QWidget):
                 
             self.editor.setPlainText(content)
             self.current_file = file_name
+            
+            file_extension = self.editor.detect_language_from_filename(file_name)
+            self.editor.set_language(file_extension)
+            
+            self.status_bar.showMessage(f"Arquivo aberto: {file_name} ({file_extension})")
+            self.update_title()
             return True
         except Exception as e:
             return str(e)
@@ -125,16 +139,38 @@ class PythonEditor(QWidget):
             return self.save_file_as()
             
     def save_file_as(self):
-        file_name, _ = QFileDialog.getSaveFileName(
+        file_filter = """
+            Arquivos Python (*.py);;
+            Arquivos C++ (*.cpp *.cc *.cxx *.h *.hpp);;
+            Arquivos C (*.c);;
+            Arquivos JavaScript (*.js *.jsx *.ts *.tsx);;
+            Arquivos Java (*.java);;
+            Todos os Arquivos (*)
+        """
+        
+        file_name, selected_filter = QFileDialog.getSaveFileName(
             self, 
             "Salvar Arquivo", 
             "", 
-            "Arquivos Python (*.py);;Todos os Arquivos (*)"
+            file_filter
         )
         
         if file_name:
-            if not file_name.endswith('.py'):
-                file_name += '.py'
             self.current_file = file_name
+            
+            file_extension = self.editor.detect_language_from_filename(file_name)
+            self.editor.set_language(file_extension)
+            
             return self.save_file()
         return False
+    
+    def get_supported_file_types(self):
+        """Retorna os tipos de arquivo suportados para diálogos"""
+        return ";;".join([
+            "Arquivos Python (*.py)",
+            "Arquivos C++ (*.cpp *.cc *.cxx *.h *.hpp)", 
+            "Arquivos C (*.c)",
+            "Arquivos JavaScript (*.js *.jsx *.ts *.tsx)",
+            "Arquivos Java (*.java)",
+            "Todos os Arquivos (*)"
+        ])
