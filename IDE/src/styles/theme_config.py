@@ -331,6 +331,34 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
     background: none;
 }
+
+QTabWidget::pane {
+    border: 1px solid #3F3F46;
+    background-color: #1E1E1E;
+}
+QTabBar::tab {
+    background-color: #2D2D30;
+    color: #CCCCCC;
+    padding: 8px 16px;
+    border: 1px solid #3F3F46;
+    border-bottom: none;
+    margin-right: 1px;
+}
+QTabBar::tab:selected {
+    background-color: #1E1E1E;
+    color: #FFFFFF;
+    border-color: #007ACC;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #3E3E40;
+}
+QTabBar::close-button {
+    image: url(close.png);
+    subcontrol-position: right;
+}
+QTabBar::close-button:hover {
+    background-color: #E81123;
+}
 """
     
     def get_light_theme_css(self):
@@ -520,6 +548,34 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
     background: none;
 }
+
+QTabWidget::pane {
+    border: 1px solid #CCCCCC;
+    background-color: #FFFFFF;
+}
+QTabBar::tab {
+    background-color: #F0F0F0;
+    color: #333333;
+    padding: 8px 16px;
+    border: 1px solid #CCCCCC;
+    border-bottom: none;
+    margin-right: 1px;
+}
+QTabBar::tab:selected {
+    background-color: #FFFFFF;
+    color: #000000;
+    border-color: #0078D4;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #E0E0E0;
+}
+QTabBar::close-button {
+    image: url(close_light.png);
+    subcontrol-position: right;
+}
+QTabBar::close-button:hover {
+    background-color: #E81123;
+}
 """
     
     def get_blue_theme_css(self):
@@ -707,6 +763,34 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 }
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
     background: none;
+}
+
+QTabWidget::pane {
+    border: 1px solid #2A4365;
+    background-color: #152238;
+}
+QTabBar::tab {
+    background-color: #1C2B45;
+    color: #E1E7F6;
+    padding: 8px 16px;
+    border: 1px solid #2A4365;
+    border-bottom: none;
+    margin-right: 1px;
+}
+QTabBar::tab:selected {
+    background-color: #152238;
+    color: #FFFFFF;
+    border-color: #3A6BB0;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #2A4365;
+}
+QTabBar::close-button {
+    image: url(close_blue.png);
+    subcontrol-position: right;
+}
+QTabBar::close-button:hover {
+    background-color: #E81123;
 }
 """
 
@@ -921,6 +1005,34 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
 QWidget {
     background-color: #161227;
     color: #E6E0FF;
+}
+
+QTabWidget::pane {
+    border: 1px solid #3A2D5C;
+    background-color: #161227;
+}
+QTabBar::tab {
+    background-color: #2A2342;
+    color: #D4CCFF;
+    padding: 8px 16px;
+    border: 1px solid #3A2D5C;
+    border-bottom: none;
+    margin-right: 1px;
+}
+QTabBar::tab:selected {
+    background-color: #161227;
+    color: #FFFFFF;
+    border-color: #8B5CF6;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #3D3361;
+}
+QTabBar::close-button {
+    image: url(close_purple.png);
+    subcontrol-position: right;
+}
+QTabBar::close-button:hover {
+    background-color: #E81123;
 }
 """
 

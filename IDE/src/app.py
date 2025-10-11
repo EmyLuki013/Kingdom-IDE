@@ -5,7 +5,7 @@ from PySide6.QtGui import QAction, QKeySequence, QShortcut, QActionGroup
 from pathlib import Path
 import os
 
-from editor.multi_language_editor import MultiLanguageEditor
+from editor.tabbed_editor import TabbedEditor
 from file_explorer import FileExplorer
 from terminal import Terminal
 from styles.theme_config import ThemeConfig
@@ -66,7 +66,19 @@ class KingdomIDE(QMainWindow):
                 else:
                     action.setChecked(False)
 
-    def setup_shortcuts(self):
+    def setup_shortcuts(self):   
+        self.shortcut_new_tab = QShortcut(QKeySequence("Ctrl+T"), self)
+        self.shortcut_new_tab.activated.connect(self.new_file)
+        
+        self.shortcut_close_tab = QShortcut(QKeySequence("Ctrl+W"), self)
+        self.shortcut_close_tab.activated.connect(self.close_current_tab)
+        
+        self.shortcut_next_tab = QShortcut(QKeySequence("Ctrl+Tab"), self)
+        self.shortcut_next_tab.activated.connect(self.next_tab)
+        
+        self.shortcut_prev_tab = QShortcut(QKeySequence("Ctrl+Shift+Tab"), self)
+        self.shortcut_prev_tab.activated.connect(self.previous_tab)
+
         self.shortcut_save = QShortcut(QKeySequence("Ctrl+S"), self)
         self.shortcut_save.activated.connect(self.save_current_file)
         
@@ -79,7 +91,23 @@ class KingdomIDE(QMainWindow):
             
             self.shortcut_delete = QShortcut(QKeySequence("Delete"), self)
             self.shortcut_delete.activated.connect(self.file_explorer.delete_selected)
-    
+
+    def close_current_tab(self):
+        """Fecha a aba atual"""
+        self.editor.close_current_tab()
+
+    def next_tab(self):
+        """Vai para a próxima aba"""
+        current_index = self.editor.tab_widget.currentIndex()
+        next_index = (current_index + 1) % self.editor.tab_widget.count()
+        self.editor.tab_widget.setCurrentIndex(next_index)
+
+    def previous_tab(self):
+        """Vai para a aba anterior"""
+        current_index = self.editor.tab_widget.currentIndex()
+        prev_index = (current_index - 1) % self.editor.tab_widget.count()
+        self.editor.tab_widget.setCurrentIndex(prev_index)
+
     def setup_terminal(self):
         self.terminal = Terminal()
         terminal_dock = QDockWidget("Terminal", self)
@@ -184,32 +212,12 @@ class KingdomIDE(QMainWindow):
             edit_menu = menu_bar.addMenu("Editar")
             
             undo_action = QAction("Desfazer", self)
-            undo_action.triggered.connect(self.editor.undo)
+            undo_action.triggered.connect(self.undo)
             edit_menu.addAction(undo_action)
             
             redo_action = QAction("Refazer", self)
-            redo_action.triggered.connect(self.editor.redo)
+            redo_action.triggered.connect(self.redo)
             edit_menu.addAction(redo_action)
-            
-            edit_menu.addSeparator()
-            
-            cut_action = QAction("Recortar", self)
-            cut_action.triggered.connect(self.editor.cut)
-            edit_menu.addAction(cut_action)
-            
-            copy_action = QAction("Copiar", self)
-            copy_action.triggered.connect(self.editor.copy)
-            edit_menu.addAction(copy_action)
-            
-            paste_action = QAction("Colar", self)
-            paste_action.triggered.connect(self.editor.paste)
-            edit_menu.addAction(paste_action)
-            
-            edit_menu.addSeparator()
-            
-            select_all_action = QAction("Selecionar Tudo", self)
-            select_all_action.triggered.connect(self.editor.editor.selectAll)
-            edit_menu.addAction(select_all_action)
         
         tools_menu = menu_bar.addMenu("Ferramentas")
         
@@ -263,6 +271,36 @@ class KingdomIDE(QMainWindow):
         about_action = QAction("Sobre", self)
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
+
+    def undo(self):
+        """Desfazer no editor atual"""
+        editor = self.editor.get_current_editor()
+        if editor:
+            editor.undo()
+    
+    def redo(self):
+        """Refazer no editor atual"""
+        editor = self.editor.get_current_editor()
+        if editor:
+            editor.redo()
+    
+    def cut(self):
+        """Recortar no editor atual"""
+        editor = self.editor.get_current_editor()
+        if editor:
+            editor.cut()
+    
+    def copy(self):
+        """Copiar no editor atual"""
+        editor = self.editor.get_current_editor()
+        if editor:
+            editor.copy()
+    
+    def paste(self):
+        """Colar no editor atual"""
+        editor = self.editor.get_current_editor()
+        if editor:
+            editor.paste()
 
     def load_custom_theme(self):
         """Carrega um arquivo CSS personalizado"""
@@ -401,23 +439,11 @@ class KingdomIDE(QMainWindow):
         else:
             self.statusBar().showMessage("Nenhum arquivo aberto para executar")          
     
-    def new_file(self):
         """Cria um novo arquivo"""
         self.editor.clear()
         self.update_window_title()
         self.statusBar().showMessage("Novo arquivo criado")
-    
-    def save_current_file(self):
-        if self.editor and hasattr(self.editor, 'save_file'):
-            result = self.editor.save_file()
-            if result:
-                self.update_window_title()
-                self.statusBar().showMessage("Arquivo salvo com sucesso")
-            else:
-                self.statusBar().showMessage("Erro ao salvar arquivo")
-        else:
-            self.statusBar().showMessage("Editor não disponível para salvar")
-    
+      
     def save_file_as(self):
         """Salva o arquivo atual com novo nome"""
         if self.editor and hasattr(self.editor, 'save_file_as'):
@@ -427,7 +453,7 @@ class KingdomIDE(QMainWindow):
                 self.statusBar().showMessage("Arquivo salvo com sucesso")
             else:
                 self.statusBar().showMessage("Operação de salvar cancelada")
-    
+       
     def open_file_dialog(self):
         """Abre diálogo para selecionar arquivo"""
         file_types = self.editor.get_supported_file_types() if hasattr(self.editor, 'get_supported_file_types') else "Todos os Arquivos (*)"
@@ -446,7 +472,7 @@ class KingdomIDE(QMainWindow):
                 self.statusBar().showMessage(f"Arquivo aberto: {file_name}")
             else:
                 self.statusBar().showMessage(f"Erro: {error}")
-    
+
     def show_about(self):
         """Mostra diálogo Sobre"""
         QMessageBox.about(self, "Sobre Kingdom IDE",
@@ -479,7 +505,14 @@ class KingdomIDE(QMainWindow):
         super().closeEvent(event)
         
     def create_editor_dock(self):
-        self.editor = MultiLanguageEditor()
+        # Use TabbedEditor em vez de MultiLanguageEditor
+        self.editor = TabbedEditor()
+        
+        # Conecte os novos sinais
+        self.editor.file_opened.connect(self.on_file_opened)
+        self.editor.file_saved.connect(self.on_file_saved)
+        self.editor.current_file_changed.connect(self.on_current_file_changed)
+        self.editor.modification_changed.connect(self.on_modification_changed)
         
         self.editor_dock = QDockWidget("Editor", self)
         self.editor_dock.setWidget(self.editor)
@@ -489,3 +522,62 @@ class KingdomIDE(QMainWindow):
         )
     
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.editor_dock)
+    
+    def on_file_opened(self, file_path):
+        """Chamado quando um arquivo é aberto"""
+        self.statusBar().showMessage(f"Arquivo aberto: {file_path}")
+        self.update_window_title()
+    
+    def on_file_saved(self, file_path):
+        """Chamado quando um arquivo é salvo"""
+        self.statusBar().showMessage(f"Arquivo salvo: {file_path}")
+        self.update_window_title()
+    
+    def on_current_file_changed(self, file_path):
+        """Chamado quando o arquivo atual muda"""
+        self.update_window_title()
+    
+    def on_modification_changed(self, modified):
+        """Chamado quando o estado de modificação muda"""
+        self.update_window_title()
+    
+    def update_window_title(self):
+        """Atualiza o título da janela"""
+        current_file = self.editor.get_current_file()
+        if current_file:
+            file_name = os.path.basename(current_file)
+            title = f"Kingdom IDE - {file_name}"
+            
+            # Verifica se há modificações não salvas
+            if self.editor.has_unsaved_changes():
+                title += " *"
+                
+            self.setWindowTitle(title)
+        else:
+            self.setWindowTitle("Kingdom IDE - Multi-Linguagem")
+    
+    def open_file_in_editor(self, file_path):
+        """Abre arquivo no editor com abas"""
+        try:
+            success = self.editor.open_file(file_path)
+            if success:
+                self.statusBar().showMessage(f"Arquivo aberto: {file_path}")
+            else:
+                self.statusBar().showMessage(f"Erro ao abrir arquivo: {file_path}")
+        except Exception as e:
+            self.statusBar().showMessage(f"Erro ao abrir arquivo: {str(e)}")
+    
+    def save_current_file(self):
+        """Salva o arquivo atual"""
+        if hasattr(self, 'editor') and self.editor:
+            success = self.editor.save_current_file()
+            if success:
+                self.statusBar().showMessage("Arquivo salvo com sucesso")
+            else:
+                self.statusBar().showMessage("Erro ao salvar arquivo")
+    
+    def new_file(self):
+        """Cria novo arquivo em nova aba"""
+        self.editor.create_new_tab()
+        self.statusBar().showMessage("Novo arquivo criado")
+    

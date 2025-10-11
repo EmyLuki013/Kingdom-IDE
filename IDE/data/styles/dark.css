@@ -1,0 +1,264 @@
+/* Kingdom IDE - Dark Theme */
+QMainWindow {
+    background-color: #252526;
+    color: #D4D4D4;
+    font-family: 'Segoe UI', Arial, sans-serif;
+}
+
+QDockWidget {
+    background: #1E1E1E;
+    border: 1px solid #3F3F46;
+}
+
+QDockWidget::title {
+    background: #252526;
+    padding: 6px;
+    text-align: left;
+    color: #D4D4D4;
+    font-weight: bold;
+    border: none;
+}
+
+QMenuBar {
+    background-color: #2D2D30;
+    color: #CCCCCC;
+    border: none;
+    padding: 2px;
+}
+
+QMenuBar::item {
+    background-color: transparent;
+    padding: 6px 12px;
+    border-radius: 3px;
+}
+
+QMenuBar::item:selected {
+    background-color: #3E3E40;
+}
+
+QMenu {
+    background-color: #2D2D30;
+    color: #CCCCCC;
+    border: 1px solid #3E3E40;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 24px;
+    border-radius: 3px;
+}
+
+QMenu::item:selected {
+    background-color: #094771;
+}
+
+QStatusBar {
+    background-color: #007ACC;
+    color: #FFFFFF;
+    padding: 0px;
+    margin: 0px;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+/* Scrollbars */
+QScrollBar:vertical {
+    background: #1E1E1E;
+    width: 14px;
+    margin: 0px;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    background: #424242;
+    min-height: 20px;
+    border-radius: 7px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #4F4F4F;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    border: none;
+    background: none;
+}
+
+/* Botões */
+QPushButton {
+    background-color: #0E639C;
+    color: #FFFFFF;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 3px;
+}
+
+QPushButton:hover {
+    background-color: #1177BB;
+}
+
+QPushButton:pressed {
+    background-color: #0C547D;
+}
+
+/* Abas */
+QTabWidget::pane {
+    border: 1px solid #3F3F46;
+    background-color: #1E1E1E;
+}
+
+QTabBar::tab {
+    background-color: #2D2D30;
+    color: #CCCCCC;
+    padding: 8px 16px;
+    border: 1px solid #3F3F46;
+    border-bottom: none;
+}
+
+QTabBar::tab:selected {
+    background-color: #1E1E1E;
+    color: #FFFFFF;
+    border-color: #007ACC;
+}
+
+QTabBar::tab:hover:!selected {
+    background-color: #3E3E40;
+}
+
+/* Editor */
+QPlainTextEdit {
+    background-color: #1E1E1E;
+    color: #D4D4D4;
+    selection-background-color: #264F78;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 12pt;
+    border: none;
+}
+
+/* Terminal */
+QTextEdit {
+    background-color: #0C0C0C;
+    color: #CCCCCC;
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 10pt;
+    border: 1px solid #3F3F46;
+}
+
+/* File Explorer */
+QTreeView {
+    background-color: #252526;
+    color: #D4D4D4;
+    border: none;
+    outline: 0;
+}
+
+QTreeView::item {
+    padding: 4px;
+    border: none;
+}
+
+QTreeView::item:selected {
+    background-color: #094771;
+    color: #FFFFFF;
+}
+
+QTreeView::item:hover {
+    background-color: #2A2D2E;
+}
+
+QPlainTextEdit {
+    background-color: #1E1E1E;
+    color: #D4D4D4;
+    selection-background-color: #264F78;
+    border: none;
+}
+
+QScrollBar:vertical {
+    background: #252526;
+    width: 12px;
+    margin: 0px;
+    border: none;
+}
+QScrollBar::handle:vertical {
+    background: #3E3E42;
+    min-height: 20px;
+    border-radius: 6px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #4E4E52;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+QWidget {
+    background-color: #1E1E1E;
+    color: #D4D4D4;
+}
+QTextEdit {
+    background-color: #1E1E1E;
+    color: #D4D4D4;
+    selection-background-color: #264F78;
+}
+QStatusBar {
+    background-color: #007ACC;
+    color: #FFFFFF;
+    padding: 0px;
+    margin: 0px;
+}
+
+/* Scrollbars - Dark Theme */
+QScrollBar:vertical {
+    background: #2D2D30;
+    width: 14px;
+    margin: 0px;
+    border: none;
+    border-radius: 7px;
+}
+QScrollBar::handle:vertical {
+    background: #5A5A5A;
+    min-height: 30px;
+    border-radius: 7px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #6E6E6E;
+}
+QScrollBar::handle:vertical:pressed {
+    background: #8A8A8A;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: none;
+}
+
+QScrollBar:horizontal {
+    background: #2D2D30;
+    height: 14px;
+    margin: 0px;
+    border: none;
+    border-radius: 7px;
+}
+QScrollBar::handle:horizontal {
+    background: #5A5A5A;
+    min-width: 30px;
+    border-radius: 7px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: #6E6E6E;
+}
+QScrollBar::handle:horizontal:pressed {
+    background: #8A8A8A;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0px;
+}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: none;
+}
