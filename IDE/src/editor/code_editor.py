@@ -44,23 +44,11 @@ class CodeEditor(QPlainTextEdit):
         
         self.setTabStopDistance(40)
         
-        self.setStyleSheet("""
-            QTextEdit {
-                font-family: 'Consolas', 'Courier New', monospace;
-                font-size: 12pt;
-                background-color: #1E1E1E;
-                color: #D4D4D4;
-                selection-background-color: #264F78;
-            }
-        """)
-        
         self.setInputMethodHints(Qt.InputMethodHint.ImhMultiLine | 
                                Qt.InputMethodHint.ImhNoPredictiveText)
         
         self._is_modified = False
         self.document().contentsChanged.connect(self._on_modification_change)
-        
-        self.setup_scrollbar_style()
     
     def set_language(self, file_extension):
         """Define o highlighter baseado na extensão do arquivo"""
@@ -149,18 +137,6 @@ class CodeEditor(QPlainTextEdit):
         self._is_modified = True
         if hasattr(self.parent(), 'update_title'):
             self.parent().update_title(True)
-    
-    def setup_scrollbar_style(self):
-        scrollbar_style = """
-        QPlainTextEdit {
-            font-family: 'Consolas', 'Courier New', monospace;
-            font-size: 12pt;
-            background-color: #1E1E1E;
-            color: #D4D4D4;
-            selection-background-color: #264F78;
-        }
-        """
-        self.setStyleSheet(self.styleSheet() + scrollbar_style)
     
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Return:

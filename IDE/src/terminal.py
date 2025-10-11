@@ -22,9 +22,7 @@ class Terminal(QPlainTextEdit):
         self.current_command = ""
         self.pending_command = ""
         
-        # Configuração para Windows
         if platform.system() == "Windows":
-            # Habilita sequências ANSI no Windows 10+
             os.system("")
         
     def handle_shell_output(self, data, is_error=False):
@@ -37,9 +35,8 @@ class Terminal(QPlainTextEdit):
         self.ensureCursorVisible()
 
     def process_ansi_sequences(self, text, cursor):
-        # Mapeamento de cores ANSI para cores RGB
         ansi_colors = {
-            '0': None,  # Reset
+            '0': None,
             '30': QColor('#000000'),  # Preto
             '31': QColor('#FF0000'),  # Vermelho
             '32': QColor('#00FF00'),  # Verde
@@ -58,13 +55,11 @@ class Terminal(QPlainTextEdit):
             '97': QColor('#FFFFFF'),  # Branco
         }
         
-        # Processa sequências ANSI
         parts = re.split(r'(\x1b\[[0-9;]*m)', text)
         current_format = QTextCharFormat()
         
         for part in parts:
             if part.startswith('\x1b['):
-                # É uma sequência de controle ANSI
                 codes = part[2:-1].split(';')
                 for code in codes:
                     if code in ansi_colors:
@@ -72,46 +67,17 @@ class Terminal(QPlainTextEdit):
                         if color:
                             current_format.setForeground(color)
                         else:
-                            # Reset para cor padrão
                             current_format = QTextCharFormat()
                             current_format.setForeground(QColor('#D4D4D4'))
             else:
-                # É texto normal
                 if part:
                     cursor.setCharFormat(current_format)
                     cursor.insertText(part)
                 
     def setup_ui(self):
         self.setFont(QFont("Consolas", 11))
-        self.setStyleSheet("""
-            QPlainTextEdit {
-                background-color: #1E1E1E;
-                color: #D4D4D4;
-                selection-background-color: #264F78;
-                border: none;
-            }
-        """)
         
         scroll_bar = self.verticalScrollBar()
-        scroll_bar.setStyleSheet("""
-            QScrollBar:vertical {
-                background: #252526;
-                width: 12px;
-                margin: 0px;
-                border: none;
-            }
-            QScrollBar::handle:vertical {
-                background: #3E3E42;
-                min-height: 20px;
-                border-radius: 6px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background: #4E4E52;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-            }
-        """)
     
     def setup_terminal(self):
         self.process = QProcess()
@@ -119,7 +85,6 @@ class Terminal(QPlainTextEdit):
         
         env = QProcessEnvironment.systemEnvironment()
         
-        # Configura variáveis de ambiente para melhor suporte a cores
         if platform.system() == "Windows":
             env.insert("TERM", "xterm-256color")
             env.insert("ANSICON", "ON")
@@ -135,16 +100,13 @@ class Terminal(QPlainTextEdit):
         self.process.finished.connect(self.on_process_finished)
 
         if platform.system() == "Windows":
-            # Usa PowerShell para melhor suporte a cores
             self.process.start("powershell.exe", ["-NoExit", "-Command", "prompt 'PS $($pwd.Path)> '"])
         else:
-            # Linux/Mac
             self.process.start("/bin/bash", ["-i"])
     
     def on_process_start(self):
         self.moveCursor(QTextCursor.End)
         self.pending_command = ""
-        # Envia comando inicial para configurar prompt colorido
         if platform.system() == "Windows":
             self.process.write(b'function prompt { "PS " + $($pwd.Path) + "> " }\n')
         else:
@@ -159,7 +121,6 @@ class Terminal(QPlainTextEdit):
             decoded_data = data.decode('utf-8', errors='replace')
             self.handle_shell_output(decoded_data)
         except UnicodeDecodeError:
-            # Tenta decoding alternativo para Windows
             try:
                 decoded_data = data.decode('cp1252', errors='replace')
                 self.handle_shell_output(decoded_data)
@@ -203,7 +164,6 @@ class Terminal(QPlainTextEdit):
             self.clear()
             event.accept()
         elif key == Qt.Key_V and modifiers == Qt.ControlModifier:
-            # Ctrl+V para colar
             clipboard = QApplication.clipboard()
             text = clipboard.text()
             if text:
@@ -216,27 +176,25 @@ class Terminal(QPlainTextEdit):
 
     def execute_command(self, command=None):
         """Executa um comando no terminal"""
-        if command:  # Se receber um comando externo
+        if command:
             cmd_to_execute = command
-        else:  # Comando digitado pelo usuário
+        else:
             cmd_to_execute = self.pending_command.strip()
             
         if cmd_to_execute:
-            # Adiciona ao histórico
-            if not command:  # Só adiciona ao histórico se for comando do usuário
+            if not command:
                 self.history.append(cmd_to_execute)
                 self.history_index = len(self.history)
             
             if cmd_to_execute.lower() in ["cls", "clear"]:
                 self.clear()
             else:
-                # Envia o comando para o processo
                 if platform.system() == "Windows":
                     self.process.write(f"{cmd_to_execute}\r\n".encode())
                 else:
                     self.process.write(f"{cmd_to_execute}\n".encode())
             
-            if not command:  # Limpa apenas se for comando do usuário
+            if not command:
                 self.pending_command = ""
         
         self.moveCursor(QTextCursor.End)
@@ -248,12 +206,10 @@ class Terminal(QPlainTextEdit):
         self.history_index = max(0, min(self.history_index + direction, len(self.history)))
         
         if 0 <= self.history_index < len(self.history):
-            # Remove a linha atual
             cursor = self.textCursor()
             cursor.select(QTextCursor.LineUnderCursor)
             cursor.removeSelectedText()
             
-            # Insere o comando do histórico
             self.pending_command = self.history[self.history_index]
             self.insertPlainText(self.pending_command)
         

@@ -1,13 +1,14 @@
 from PySide6.QtWidgets import (QApplication, QMainWindow, QDockWidget, 
                               QWidget, QVBoxLayout, QFileDialog, QMessageBox)
 from PySide6.QtCore import Qt, QSettings
-from PySide6.QtGui import QAction, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QKeySequence, QShortcut, QActionGroup
 from pathlib import Path
 import os
 
 from editor.multi_language_editor import MultiLanguageEditor
 from file_explorer import FileExplorer
 from terminal import Terminal
+from styles.theme_config import ThemeConfig
 
 class KingdomIDE(QMainWindow):
     def __init__(self, work_root_path=None):
@@ -21,8 +22,9 @@ class KingdomIDE(QMainWindow):
         self.file_explorer = None
         self.current_file = None
         self.terminal = None
+        self.theme_config = ThemeConfig()
         
-        self.setup_dark_theme()
+        self.setup_theme()
         self.setup_docks()
         self.create_menu_bar()
         self.setup_terminal()
@@ -34,7 +36,36 @@ class KingdomIDE(QMainWindow):
             self.restoreState(settings.value("window_state"))
                 
         self.setup_shortcuts()
-        
+    
+    def setup_theme(self):
+        """Configura o tema inicial"""
+        self.apply_theme("dark")
+    
+    def apply_theme(self, theme_name):
+        """Aplica um tema específico"""
+        try:
+            theme_css = self.theme_config.load_theme_from_file(theme_name)
+            self.setStyleSheet(theme_css)
+            self.theme_config.current_theme = theme_name
+            
+            settings = QSettings("KingdomIDE", "Layout")
+            settings.setValue("theme", theme_name)
+            
+            self.update_theme_menu()
+            
+        except Exception as e:
+            print(f"Erro ao aplicar tema {theme_name}: {e}")
+    
+    def update_theme_menu(self):
+        """Atualiza o menu de temas com marcação no tema atual"""
+        if hasattr(self, 'theme_menu'):
+            for action in self.theme_menu.actions():
+                theme_name = action.data()
+                if theme_name == self.theme_config.current_theme:
+                    action.setChecked(True)
+                else:
+                    action.setChecked(False)
+
     def setup_shortcuts(self):
         self.shortcut_save = QShortcut(QKeySequence("Ctrl+S"), self)
         self.shortcut_save.activated.connect(self.save_current_file)
@@ -207,12 +238,77 @@ class KingdomIDE(QMainWindow):
         java_action = QAction("Java", self)
         java_action.triggered.connect(lambda: self.set_language_manually('.java'))
         languages_menu.addAction(java_action)
+
+
+        self.theme_menu = menu_bar.addMenu("Temas")
+        
+        self.theme_group = QActionGroup(self)
+        self.theme_group.setExclusive(True)
+        
+        for theme_name in self.theme_config.available_themes.keys():
+            theme_action = QAction(theme_name.title(), self)
+            theme_action.setCheckable(True)
+            theme_action.setData(theme_name)
+            theme_action.triggered.connect(lambda checked, t=theme_name: self.apply_theme(t))
+            self.theme_group.addAction(theme_action)
+            self.theme_menu.addAction(theme_action)
+        
+        load_theme_action = QAction("Carregar Tema Personalizado...", self)
+        load_theme_action.triggered.connect(self.load_custom_theme)
+        self.theme_menu.addSeparator()
+        self.theme_menu.addAction(load_theme_action)
         
         help_menu = menu_bar.addMenu("Ajuda")
         
         about_action = QAction("Sobre", self)
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
+
+    def load_custom_theme(self):
+        """Carrega um arquivo CSS personalizado"""
+        file_name, _ = QFileDialog.getOpenFileName(
+            self,
+            "Carregar Arquivo de Tema CSS",
+            "",
+            "Arquivos CSS (*.css);;Todos os Arquivos (*)"
+        )
+        
+        if file_name:
+            try:
+                with open(file_name, 'r', encoding='utf-8') as f:
+                    custom_css = f.read()
+                
+                self.setStyleSheet(custom_css)
+                
+                theme_name = Path(file_name).stem
+                self.theme_config.available_themes[theme_name] = Path(file_name)
+                self.theme_config.current_theme = theme_name
+                
+                self.statusBar().showMessage(f"Tema personalizado carregado: {theme_name}")
+                
+                self.update_theme_menu()
+                
+            except Exception as e:
+                QMessageBox.critical(self, "Erro", f"Erro ao carregar tema:\n{str(e)}")
+    
+    def save_current_theme(self):
+        """Salva o tema atual em um arquivo CSS"""
+        file_name, _ = QFileDialog.getSaveFileName(
+            self,
+            "Salvar Tema Atual",
+            f"{self.theme_config.current_theme}.css",
+            "Arquivos CSS (*.css)"
+        )
+        
+        if file_name:
+            try:
+                current_css = self.styleSheet()
+                with open(file_name, 'w', encoding='utf-8') as f:
+                    f.write(current_css)
+                
+                self.statusBar().showMessage(f"Tema salvo: {file_name}")
+            except Exception as e:
+                QMessageBox.critical(self, "Erro", f"Erro ao salvar tema:\n{str(e)}")
 
     def set_language_manually(self, language_ext):
         """Define a linguagem manualmente (útil para novos arquivos)"""
@@ -393,43 +489,3 @@ class KingdomIDE(QMainWindow):
         )
     
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.editor_dock)
-    
-    def setup_dark_theme(self):
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #252526;
-                color: #D4D4D4;
-            }
-            QDockWidget {
-                background: #1E1E1E;
-                border: 1px solid #3F3F46;
-            }
-            QDockWidget::title {
-                background: #252526;
-                padding: 5px;
-                text-align: left;
-            }
-            QMenuBar {
-                background-color: #2D2D30;
-                color: #CCCCCC;
-                border: none;
-            }
-            QMenuBar::item {
-                background-color: transparent;
-                padding: 5px 10px;
-            }
-            QMenuBar::item:selected {
-                background-color: #3E3E40;
-            }
-            QMenu {
-                background-color: #2D2D30;
-                color: #CCCCCC;
-                border: 1px solid #3E3E40;
-            }
-            QMenu::item {
-                padding: 5px 20px 5px 20px;
-            }
-            QMenu::item:selected {
-                background-color: #094771;
-            }
-        """)

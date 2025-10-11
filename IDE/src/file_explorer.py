@@ -117,8 +117,6 @@ class FileExplorer(QDockWidget):
         header_state = self.settings.value("header_state")
         if header_state:
             self.tree.header().restoreState(header_state)
-        
-        self.setup_style()
     
     @property
     def root_path(self):
@@ -208,23 +206,6 @@ class FileExplorer(QDockWidget):
             event.acceptProposedAction()
         else:
             super().dropEvent(event)
-       
-    def setup_style(self):
-        self.setStyleSheet("""
-            QTreeView {
-                background-color: #252526;
-                color: #D4D4D4;
-                border: 1px solid #1E1E1E;
-                alternate-background-color: #2D2D30;
-            }
-            QTreeView::item:hover {
-                background-color: #2A2D2E;
-            }
-            QTreeView::item:selected {
-                background-color: #37373D;
-                color: #FFFFFF;
-            }
-        """)
     
     def get_selected_path(self):
         indexes = self.tree.selectedIndexes()

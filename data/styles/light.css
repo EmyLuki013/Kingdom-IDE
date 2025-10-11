@@ -1,0 +1,185 @@
+/* Kingdom IDE - Light Theme */
+QMainWindow {
+    background-color: #FFFFFF;
+    color: #333333;
+    font-family: 'Segoe UI', Arial, sans-serif;
+}
+
+QDockWidget {
+    background: #F5F5F5;
+    border: 1px solid #CCCCCC;
+}
+
+QDockWidget::title {
+    background: #E8E8E8;
+    padding: 6px;
+    text-align: left;
+    color: #333333;
+    font-weight: bold;
+    border: none;
+}
+
+QMenuBar {
+    background-color: #F0F0F0;
+    color: #333333;
+    border: none;
+    padding: 2px;
+}
+
+QMenuBar::item {
+    background-color: transparent;
+    padding: 6px 12px;
+    border-radius: 3px;
+}
+
+QMenuBar::item:selected {
+    background-color: #D0D0D0;
+}
+
+QMenu {
+    background-color: #FFFFFF;
+    color: #333333;
+    border: 1px solid #CCCCCC;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 24px;
+    border-radius: 3px;
+}
+
+QMenu::item:selected {
+    background-color: #0078D4;
+    color: #FFFFFF;
+}
+
+QStatusBar {
+    background-color: #0078D4;
+    color: #FFFFFF;
+    padding: 0px;
+    margin: 0px;
+}
+
+QPlainTextEdit {
+    background-color: #FFFFFF;
+    color: #333333;
+    selection-background-color: #B2D7FF;
+    border: none;
+}
+
+QScrollBar:vertical {
+    background: #F5F5F5;
+    width: 12px;
+    margin: 0px;
+    border: none;
+}
+QScrollBar::handle:vertical {
+    background: #C0C0C0;
+    min-height: 20px;
+    border-radius: 6px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #A0A0A0;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+QTreeView {
+    background-color: #FFFFFF;
+    color: #333333;
+    border: 1px solid #E0E0E0;
+    alternate-background-color: #F8F8F8;
+}
+QTreeView::item:hover {
+    background-color: #F0F0F0;
+}
+QTreeView::item:selected {
+    background-color: #0078D4;
+    color: #FFFFFF;
+}
+
+QWidget {
+    background-color: #FFFFFF;
+    color: #333333;
+}
+QTextEdit {
+    background-color: #FFFFFF;
+    color: #333333;
+    selection-background-color: #B2D7FF;
+}
+QStatusBar {
+    background-color: #0078D4;
+    color: #FFFFFF;
+    padding: 0px;
+    margin: 0px;
+}
+
+QTextEdit {
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 12pt;
+    background-color: #FFFFFF;
+    color: #333333;
+    selection-background-color: #B2D7FF;
+}
+
+QPlainTextEdit {
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 12pt;
+    background-color: #FFFFFF;
+    color: #333333;
+    selection-background-color: #B2D7FF;
+}
+
+/* Scrollbars - Light Theme */
+QScrollBar:vertical {
+    background: #F0F0F0;
+    width: 14px;
+    margin: 0px;
+    border: none;
+    border-radius: 7px;
+}
+QScrollBar::handle:vertical {
+    background: #C0C0C0;
+    min-height: 30px;
+    border-radius: 7px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #A8A8A8;
+}
+QScrollBar::handle:vertical:pressed {
+    background: #909090;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: none;
+}
+
+QScrollBar:horizontal {
+    background: #F0F0F0;
+    height: 14px;
+    margin: 0px;
+    border: none;
+    border-radius: 7px;
+}
+QScrollBar::handle:horizontal {
+    background: #C0C0C0;
+    min-width: 30px;
+    border-radius: 7px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: #A8A8A8;
+}
+QScrollBar::handle:horizontal:pressed {
+    background: #909090;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0px;
+}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: none;
+}

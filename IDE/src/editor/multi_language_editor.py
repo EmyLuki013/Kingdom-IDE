@@ -18,24 +18,6 @@ class MultiLanguageEditor(QWidget):
         self.status_bar.showMessage("Pronto")
         
         self.current_file = None
-        
-        self.setStyleSheet("""
-            QWidget {
-                background-color: #1E1E1E;
-                color: #D4D4D4;
-            }
-            QTextEdit {
-                background-color: #1E1E1E;
-                color: #D4D4D4;
-                selection-background-color: #264F78;
-            }
-            QStatusBar {
-                background-color: #007ACC;
-                color: #FFFFFF;
-                padding: 0px;
-                margin: 0px;
-            }
-        """)
     
     def update_title(self, modified=False):
         title = "Editor Multi-Linguagem"
