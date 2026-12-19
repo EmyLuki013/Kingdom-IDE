@@ -12,6 +12,7 @@ from styles.theme_config import ThemeConfig
 from editor.editor_theme import colors_from_stylesheet
 from editor.python_intel import intel_service
 from editor.project_dialog import ProjectIndexDialog
+from discord_presence import DiscordPresence
 
 class KingdomIDE(QMainWindow):
     def __init__(self, work_root_path=None):
@@ -40,6 +41,9 @@ class KingdomIDE(QMainWindow):
             self.restoreState(settings.value("window_state"))
                 
         self.setup_shortcuts()
+        
+        self.discord = DiscordPresence(application_id="1583977799494930545")
+        self.discord.start()
     
     def setup_theme(self):
         """Configura o tema inicial"""
@@ -536,6 +540,8 @@ class KingdomIDE(QMainWindow):
             settings.setValue("editor_width", self.editor_dock.width())
         if hasattr(self, 'file_explorer') and self.file_explorer:
             settings.setValue("explorer_width", self.file_explorer.width())
+        if hasattr(self, 'discord') and self.discord:
+            self.discord.stop()
         
         settings.setValue("window_state", self.saveState())
         settings.setValue("geometry", self.saveGeometry())
@@ -562,19 +568,37 @@ class KingdomIDE(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.editor_dock)
         self.apply_editor_colors()
     
+    def update_discord_presence(self, file_path=None):
+        if not hasattr(self, 'discord') or not self.discord:
+            return
+        if file_path:
+            file_name = os.path.basename(file_path)
+            details = f"Editing {file_name}"
+        else:
+            details = "Editando código"
+        
+        workspace = self.work_root_path.name if self.work_root_path else "Kingdom IDE"
+        
+        self.discord.update(
+            details=details,
+            state=f"Workspace: {workspace}",
+            large_image="kingdom_logo",          # 对应 Developer Portal 里的 Asset Key
+            large_text="Kingdom IDE"
+        )
+    
     def on_file_opened(self, file_path):
-        """Chamado quando um arquivo é aberto"""
         self.statusBar().showMessage(f"Arquivo aberto: {file_path}")
         self.update_window_title()
+        self.update_discord_presence(file_path)
     
     def on_file_saved(self, file_path):
-        """Chamado quando um arquivo é salvo"""
         self.statusBar().showMessage(f"Arquivo salvo: {file_path}")
         self.update_window_title()
+        self.update_discord_presence(file_path)
     
     def on_current_file_changed(self, file_path):
-        """Chamado quando o arquivo atual muda"""
         self.update_window_title()
+        self.update_discord_presence(file_path)
     
     def on_modification_changed(self, modified):
         """Chamado quando o estado de modificação muda"""

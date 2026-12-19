@@ -1,3 +1,4 @@
 pyside6
 chardet
 jedi
+customrp-core
