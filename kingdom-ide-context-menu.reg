@@ -1,0 +1,22 @@
+Windows Registry Editor Version 5.00
+
+; Manter o registro original do arquivo .py (sem alterações)
+[HKEY_CURRENT_USER\Software\Classes\KingdomIDE.py]
+@="Kingdom IDE Python File"
+
+[HKEY_CURRENT_USER\Software\Classes\KingdomIDE.py\DefaultIcon]
+@="\"C:\\Development\\Kingdom-IDE\\icon.ico\",0"
+
+[HKEY_CURRENT_USER\Software\Classes\KingdomIDE.py\shell\open\command]
+@="\"C:\\Development\\Kingdom-IDE\\bin\\Kingdom-IDE.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\.py\OpenWithProgids]
+"KingdomIDE.py"=hex(0):
+
+; Adicionar novo item: clique com botão direito no espaço vazio da pasta
+[HKEY_CURRENT_USER\Software\Classes\Directory\Background\shell\KingdomIDE]
+@="Abrir com Kingdom IDE"
+"Icon"="\"C:\\Development\\Kingdom-IDE\\icon.ico\""
+
+[HKEY_CURRENT_USER\Software\Classes\Directory\Background\shell\KingdomIDE\command]
+@="\"C:\\Development\\Kingdom-IDE\\bin\\Kingdom-IDE.exe\" \"%V\""

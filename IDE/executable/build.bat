@@ -1,7 +1,7 @@
 @echo off
 echo Compilando..
 
-set TARGET=build/Kingdom IDE.exe
+set TARGET=build/Kingdom-IDE.exe
 set ICON=resources/icon.ico
 
 rmdir /s /q build 2>nul
