@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import (QApplication, QMainWindow, QDockWidget, 
+from PySide6.QtWidgets import (QApplication, QMainWindow, QDockWidget, QLabel,
                               QWidget, QVBoxLayout, QFileDialog, QMessageBox)
 from PySide6.QtCore import Qt, QSettings
 from PySide6.QtGui import QAction, QKeySequence, QShortcut, QActionGroup
@@ -9,6 +9,9 @@ from editor.tabbed_editor import TabbedEditor
 from file_explorer import FileExplorer
 from terminal import Terminal
 from styles.theme_config import ThemeConfig
+from editor.editor_theme import colors_from_stylesheet
+from editor.python_intel import intel_service
+from editor.project_dialog import ProjectIndexDialog
 
 class KingdomIDE(QMainWindow):
     def __init__(self, work_root_path=None):
@@ -28,6 +31,7 @@ class KingdomIDE(QMainWindow):
         self.setup_docks()
         self.create_menu_bar()
         self.setup_terminal()
+        self.setup_project_index()
         
         settings = QSettings("KingdomIDE", "Layout")
         if settings.value("geometry"):
@@ -47,6 +51,7 @@ class KingdomIDE(QMainWindow):
             theme_css = self.theme_config.load_theme_from_file(theme_name)
             self.setStyleSheet(theme_css)
             self.theme_config.current_theme = theme_name
+            self.apply_editor_colors(theme_css)
             
             settings = QSettings("KingdomIDE", "Layout")
             settings.setValue("theme", theme_name)
@@ -56,6 +61,46 @@ class KingdomIDE(QMainWindow):
         except Exception as e:
             print(f"Erro ao aplicar tema {theme_name}: {e}")
     
+    # ------------------------------------------------------------ índice
+    def setup_project_index(self):
+        """Indexa os .py do diretório de trabalho (classes, métodos, atributos...)
+        para o autocomplete conhecer o código do seu próprio projeto."""
+        self.index_label = QLabel("")
+        self.statusBar().addPermanentWidget(self.index_label)
+        svc = intel_service()
+        svc.indexStatus.connect(self.index_label.setText)
+        svc.indexProgress.connect(lambda d, t: self.index_label.setText(f"Indexando… {d}/{t}") if d < t else None)
+        if self.work_root_path:
+            svc.set_project_root(self.work_root_path)
+
+    def reindex_project(self):
+        if not self.work_root_path:
+            self.statusBar().showMessage("Defina um diretório de trabalho para indexar o projeto")
+            return
+        intel_service().reindex()
+
+    def clear_index_cache(self):
+        intel_service().clear_cache()
+        self.reindex_project()
+
+    def show_project_index(self):
+        dlg = ProjectIndexDialog(intel_service().index, self)
+        dlg.open_requested.connect(self._open_at_line)
+        dlg.exec()
+
+    def _open_at_line(self, path, line):
+        self.open_file_in_editor(path)
+        cur = self.editor.get_current_editor()
+        if cur:
+            cur.editor.goto_line(line)
+
+    def apply_editor_colors(self, css=None):
+        """Ajusta as cores do editor (realce, gutter, popup) ao tema ativo"""
+        if css is not None:
+            self._editor_css = css
+        if getattr(self, 'editor', None) is not None and getattr(self, '_editor_css', None):
+            self.editor.apply_editor_colors(colors_from_stylesheet(self._editor_css))
+
     def update_theme_menu(self):
         """Atualiza o menu de temas com marcação no tema atual"""
         if hasattr(self, 'theme_menu'):
@@ -82,15 +127,15 @@ class KingdomIDE(QMainWindow):
         self.shortcut_save = QShortcut(QKeySequence("Ctrl+S"), self)
         self.shortcut_save.activated.connect(self.save_current_file)
         
-        if hasattr(self, 'file_explorer') and self.file_explorer:
-            self.shortcut_new_file = QShortcut(QKeySequence("Ctrl+N"), self)
-            self.shortcut_new_file.activated.connect(self.file_explorer.create_new_file)
-            
-            self.shortcut_rename = QShortcut(QKeySequence("F2"), self)
-            self.shortcut_rename.activated.connect(self.file_explorer.rename_selected)
-            
-            self.shortcut_delete = QShortcut(QKeySequence("Delete"), self)
-            self.shortcut_delete.activated.connect(self.file_explorer.delete_selected)
+        if self.file_explorer:
+            ctx = Qt.ShortcutContext.WidgetWithChildrenShortcut
+            for attr, seq, fn in (("shortcut_new_file", "Ctrl+N", self.file_explorer.create_new_file),
+                                  ("shortcut_rename", "F2", self.file_explorer.rename_selected),
+                                  ("shortcut_delete", "Delete", self.file_explorer.delete_selected)):
+                sc = QShortcut(QKeySequence(seq), self.file_explorer)
+                sc.setContext(ctx)
+                sc.activated.connect(fn)
+                setattr(self, attr, sc)
 
     def close_current_tab(self):
         """Fecha a aba atual"""
@@ -118,11 +163,6 @@ class KingdomIDE(QMainWindow):
         settings = QSettings("KingdomIDE", "Terminal")
         if settings.value("geometry"):
             terminal_dock.restoreGeometry(settings.value("geometry"))
-            
-    def save_current_file(self):
-        if hasattr(self, 'editor') and self.editor:
-            if hasattr(self.editor, 'save_file'):
-                self.editor.save_file()
             
     def setup_docks(self):
         self.create_editor_dock()
@@ -152,30 +192,6 @@ class KingdomIDE(QMainWindow):
         
         if self.file_explorer:
             self.file_explorer.file_execute_requested.connect(self.execute_file)
-    
-    def open_file_in_editor(self, file_path):
-        try:
-            error = self.editor.open_file(file_path)
-            if error is True:
-                self.update_window_title()
-                self.statusBar().showMessage(f"Arquivo aberto: {file_path}")
-            else:
-                self.statusBar().showMessage(f"Erro: {error}")
-        except Exception as e:
-            self.statusBar().showMessage(f"Erro ao abrir arquivo: {str(e)}")
-    
-    def update_window_title(self):
-        """Atualiza o título da janela principal baseado no arquivo atual"""
-        if self.editor and self.editor.current_file:
-            file_name = os.path.basename(self.editor.current_file)
-            title = f"Kingdom IDE - {file_name}"
-            
-            if hasattr(self.editor.editor, '_is_modified') and self.editor.editor._is_modified:
-                title += " *"
-                
-            self.setWindowTitle(title)
-        else:
-            self.setWindowTitle("Kingdom IDE")
     
     def create_menu_bar(self):
         menu_bar = self.menuBar()
@@ -218,8 +234,28 @@ class KingdomIDE(QMainWindow):
             redo_action = QAction("Refazer", self)
             redo_action.triggered.connect(self.redo)
             edit_menu.addAction(redo_action)
+            edit_menu.addSeparator()
+            for label, fn in (("Recortar", self.cut), ("Copiar", self.copy), ("Colar", self.paste),
+                              ("Selecionar tudo", self.select_all)):
+                act = QAction(label, self)
+                act.triggered.connect(fn)
+                edit_menu.addAction(act)
+            edit_menu.addSeparator()
+            for label, fn in (("Localizar...\tCtrl+F", lambda: self._cur(lambda e: e.find_bar.show_find(False))),
+                              ("Substituir...\tCtrl+H", lambda: self._cur(lambda e: e.find_bar.show_find(True))),
+                              ("Ir para a linha...\tCtrl+G", lambda: self._cur(lambda e: e.goto_line_dialog()))):
+                act = QAction(label, self)
+                act.triggered.connect(fn)
+                edit_menu.addAction(act)
         
         tools_menu = menu_bar.addMenu("Ferramentas")
+        for label, fn in (("Reindexar projeto", self.reindex_project),
+                          ("Limpar cache do índice e reindexar", self.clear_index_cache),
+                          ("Explorar estrutura indexada…", self.show_project_index)):
+            act = QAction(label, self)
+            act.triggered.connect(fn)
+            tools_menu.addAction(act)
+        tools_menu.addSeparator()
         
         run_action = QAction("Executar Arquivo", self)
         run_action.triggered.connect(self.run_code)
@@ -272,6 +308,14 @@ class KingdomIDE(QMainWindow):
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
 
+    def _cur(self, fn):
+        editor = self.editor.get_current_editor()
+        if editor:
+            fn(editor)
+
+    def select_all(self):
+        self._cur(lambda e: e.select_all())
+
     def undo(self):
         """Desfazer no editor atual"""
         editor = self.editor.get_current_editor()
@@ -317,6 +361,7 @@ class KingdomIDE(QMainWindow):
                     custom_css = f.read()
                 
                 self.setStyleSheet(custom_css)
+                self.apply_editor_colors(custom_css)
                 
                 theme_name = Path(file_name).stem
                 self.theme_config.available_themes[theme_name] = Path(file_name)
@@ -350,11 +395,10 @@ class KingdomIDE(QMainWindow):
 
     def set_language_manually(self, language_ext):
         """Define a linguagem manualmente (útil para novos arquivos)"""
-        if self.editor and hasattr(self.editor.editor, 'set_language'):
-            self.editor.editor.set_language(language_ext)
-            
+        current = self.editor.get_current_editor()
+        if current:
+            current.set_language(language_ext)
             lang_name = self.get_language_name(language_ext)
-            self.setWindowTitle(f"Kingdom IDE - Novo Arquivo ({lang_name})")
             self.statusBar().showMessage(f"Linguagem definida para: {lang_name}")
 
     def get_language_name(self, language_ext):
@@ -379,6 +423,7 @@ class KingdomIDE(QMainWindow):
             self.work_root_path = Path(new_dir)
             if self.file_explorer:
                 self.file_explorer.set_root_path(new_dir)
+            intel_service().set_project_root(new_dir)
             self.statusBar().showMessage(f"Diretório alterado para: {new_dir}")
             
     def execute_file(self, file_path):
@@ -411,67 +456,50 @@ class KingdomIDE(QMainWindow):
             QMessageBox.critical(self, "Erro", f"Falha ao executar arquivo:\n{str(e)}")
             
     def run_code(self):
-        """Executa o arquivo atual no editor"""
-        if self.editor and self.editor.current_file:
-            file_path = Path(self.editor.current_file)
-            file_ext = file_path.suffix.lower()
-            
-            self.save_current_file()
-            
-            commands = {
-                '.py': f'python "{file_path}"',
-                '.cpp': f'g++ "{file_path}" -o "{file_path.with_suffix("")}.exe" && "{file_path.with_suffix("")}.exe"',
-                '.c': f'gcc "{file_path}" -o "{file_path.with_suffix("")}.exe" && "{file_path.with_suffix("")}.exe"',
-                '.js': f'node "{file_path}"',
-                '.java': f'javac "{file_path}" && java "{file_path.with_suffix("")}"'
-            }
-            
-            if file_ext in commands:
-                cmd = commands[file_ext]
-                
-                if self.terminal:
-                    self.terminal.execute_command(cmd)
-                    self.statusBar().showMessage(f"Executando: {file_path.name}")
-                else:
-                    self.statusBar().showMessage("Terminal não disponível para execução")
-            else:
-                self.statusBar().showMessage(f"Arquivo {file_ext} não suportado para execução")
+        """Executa o arquivo da aba atual"""
+        file = self.editor.get_current_file()
+        if not file:
+            if self.editor.get_current_editor() is not None:
+                if not self.editor.save_current_file_as():
+                    return
+                file = self.editor.get_current_file()
+            if not file:
+                self.statusBar().showMessage("Nenhum arquivo para executar")
+                return
+        self.save_current_file()
+        file_path = Path(file)
+        file_ext = file_path.suffix.lower()
+        exe = f'"{file_path.with_suffix("")}.exe"'
+        commands = {
+            '.py': f'python "{file_path}"',
+            '.pyw': f'pythonw "{file_path}"',
+            '.cpp': f'g++ "{file_path}" -o {exe} && {exe}',
+            '.c': f'gcc "{file_path}" -o {exe} && {exe}',
+            '.js': f'node "{file_path}"',
+            '.java': f'javac "{file_path}" && java "{file_path.with_suffix("")}"',
+        }
+        if file_ext not in commands:
+            self.statusBar().showMessage(f"Arquivo {file_ext} não suportado para execução")
+        elif self.terminal:
+            self.terminal.execute_command(commands[file_ext])
+            self.statusBar().showMessage(f"Executando: {file_path.name}")
         else:
-            self.statusBar().showMessage("Nenhum arquivo aberto para executar")          
-    
-        """Cria um novo arquivo"""
-        self.editor.clear()
-        self.update_window_title()
-        self.statusBar().showMessage("Novo arquivo criado")
-      
+            self.statusBar().showMessage("Terminal não disponível para execução")
+
     def save_file_as(self):
         """Salva o arquivo atual com novo nome"""
-        if self.editor and hasattr(self.editor, 'save_file_as'):
-            result = self.editor.save_file_as()
-            if result:
-                self.update_window_title()
-                self.statusBar().showMessage("Arquivo salvo com sucesso")
-            else:
-                self.statusBar().showMessage("Operação de salvar cancelada")
-       
+        if self.editor.save_current_file_as():
+            self.update_window_title()
+            self.statusBar().showMessage("Arquivo salvo com sucesso")
+        else:
+            self.statusBar().showMessage("Operação de salvar cancelada")
+
     def open_file_dialog(self):
         """Abre diálogo para selecionar arquivo"""
-        file_types = self.editor.get_supported_file_types() if hasattr(self.editor, 'get_supported_file_types') else "Todos os Arquivos (*)"
-        
         file_name, _ = QFileDialog.getOpenFileName(
-            self, 
-            "Abrir arquivo", 
-            "", 
-            file_types
-        )
-        
+            self, "Abrir arquivo", str(self.work_root_path or ""), self.editor.get_supported_file_types())
         if file_name:
-            error = self.editor.open_file(file_name)
-            if error is True:
-                self.update_window_title()
-                self.statusBar().showMessage(f"Arquivo aberto: {file_name}")
-            else:
-                self.statusBar().showMessage(f"Erro: {error}")
+            self.open_file_in_editor(file_name)
 
     def show_about(self):
         """Mostra diálogo Sobre"""
@@ -492,6 +520,16 @@ class KingdomIDE(QMainWindow):
         )
     
     def closeEvent(self, event):
+        if self.editor.has_unsaved_changes():
+            reply = QMessageBox.question(
+                self, "Alterações não salvas",
+                "Existem arquivos com alterações não salvas. Deseja salvar tudo antes de sair?",
+                QMessageBox.StandardButton.SaveAll | QMessageBox.StandardButton.Discard |
+                QMessageBox.StandardButton.Cancel)
+            if reply == QMessageBox.StandardButton.Cancel or \
+                    (reply == QMessageBox.StandardButton.SaveAll and not self.editor.save_all_files()):
+                event.ignore()
+                return
         settings = QSettings("KingdomIDE", "Layout")
         
         if hasattr(self, 'editor_dock') and self.editor_dock:
@@ -522,6 +560,7 @@ class KingdomIDE(QMainWindow):
         )
     
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.editor_dock)
+        self.apply_editor_colors()
     
     def on_file_opened(self, file_path):
         """Chamado quando um arquivo é aberto"""

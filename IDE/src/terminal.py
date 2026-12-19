@@ -216,8 +216,7 @@ class Terminal(QPlainTextEdit):
         self.moveCursor(QTextCursor.End)
 
     def clear(self):
-        """Limpa o terminal"""
-        self.clear()
+        super().clear()   # ou QPlainTextEdit.clear(self)
         self.moveCursor(QTextCursor.End)
 
     def closeEvent(self, event):

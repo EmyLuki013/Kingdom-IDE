@@ -3,205 +3,159 @@ from PySide6.QtCore import Signal
 import os
 
 from .tab_widget import TabWidget
-from .multi_language_editor import MultiLanguageEditor
+from .multi_language_editor import MultiLanguageEditor, FILE_FILTERS
+
 
 class TabbedEditor(QWidget):
     file_opened = Signal(str)
     file_saved = Signal(str)
     current_file_changed = Signal(str)
     modification_changed = Signal(bool)
-    
+
     def __init__(self):
         super().__init__()
-        self.layout = QVBoxLayout()
-        self.setLayout(self.layout)
-        
+        self.layout = QVBoxLayout(self)
+        self.layout.setContentsMargins(0, 0, 0, 0)
         self.tab_widget = TabWidget()
         self.layout.addWidget(self.tab_widget)
-        
+        self.editor_colors = None
         self.tab_widget.tab_close_requested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.on_current_tab_changed)
-        
-        self.unsaved_changes = {}
-        self.file_paths = {}
-        
         self.create_new_tab()
-    
+
+    # O estado de cada aba vive no próprio widget (não em índices que mudam
+    # ao arrastar/fechar abas).
+    def _editors(self):
+        return [self.tab_widget.widget(i) for i in range(self.tab_widget.count())]
+
+    def _index_of(self, editor):
+        return self.tab_widget.indexOf(editor)
+
     def create_new_tab(self, file_path=None):
-        """Cria uma nova aba"""
         editor = MultiLanguageEditor()
-        
+        if self.editor_colors is not None:
+            editor.editor.set_editor_colors(self.editor_colors)
+        if file_path and editor.open_file(file_path) is not True:
+            QMessageBox.warning(self, "Erro", f"Erro ao abrir arquivo: {getattr(editor, 'last_error', '')}")
+            editor.deleteLater()
+            return None
+        index = self.tab_widget.add_tab(editor, file_path)
+        editor.editor.document().modificationChanged.connect(
+            lambda mod, ed=editor: self.on_editor_modified(ed, mod))
         if file_path:
-            success = editor.open_file(file_path)
-            if success is True:
-                display_name = os.path.basename(file_path)
-                index = self.tab_widget.add_tab(editor, file_path)
-                self.file_paths[index] = file_path
-                self.unsaved_changes[index] = False
-                
-                editor.editor.document().contentsChanged.connect(
-                    lambda: self.on_editor_modified(index)
-                )
-                
-                self.file_opened.emit(file_path)
-                return index
-            else:
-                QMessageBox.warning(self, "Erro", f"Erro ao abrir arquivo: {success}")
-                return None
-        else:
-            index = self.tab_widget.add_tab(editor, "")
-            self.file_paths[index] = None
-            self.unsaved_changes[index] = False
-            
-            editor.editor.document().contentsChanged.connect(
-                lambda: self.on_editor_modified(index)
-            )
-            
-            return index
-    
+            self.file_opened.emit(file_path)
+        return index
+
+    def apply_editor_colors(self, colors):
+        self.editor_colors = colors
+        for ed in self._editors():
+            ed.editor.set_editor_colors(colors)
+
     def get_current_editor(self):
-        """Retorna o editor atual"""
-        current_widget = self.tab_widget.currentWidget()
-        return current_widget if isinstance(current_widget, MultiLanguageEditor) else None
-    
+        w = self.tab_widget.currentWidget()
+        return w if isinstance(w, MultiLanguageEditor) else None
+
     def get_editor_at_index(self, index):
-        """Retorna o editor em um índice específico"""
-        widget = self.tab_widget.widget(index)
-        return widget if isinstance(widget, MultiLanguageEditor) else None
-    
-    def on_editor_modified(self, index):
-        """Chamado quando o conteúdo do editor é modificado"""
-        self.unsaved_changes[index] = True
-        self.tab_widget.set_tab_modified(index, True)
-        self.modification_changed.emit(True)
-    
+        w = self.tab_widget.widget(index)
+        return w if isinstance(w, MultiLanguageEditor) else None
+
+    def on_editor_modified(self, editor, modified):
+        i = self._index_of(editor)
+        if i >= 0:
+            self.tab_widget.set_tab_modified(i, modified)
+        self.modification_changed.emit(self.has_unsaved_changes())
+
     def on_current_tab_changed(self, index):
-        """Chamado quando a aba atual é alterada"""
         if index >= 0:
-            current_file = self.file_paths.get(index)
-            self.current_file_changed.emit(current_file)
-            
-            is_modified = self.unsaved_changes.get(index, False)
-            self.modification_changed.emit(is_modified)
-    
+            self.current_file_changed.emit(self.get_current_file() or "")
+            self.modification_changed.emit(self.has_unsaved_changes())
+
     def close_tab(self, index):
-        """Fecha uma aba específica"""
-        if self.unsaved_changes.get(index, False):
+        editor = self.get_editor_at_index(index)
+        if editor is None:
+            return
+        if editor.is_modified:
+            self.tab_widget.setCurrentIndex(index)
             reply = QMessageBox.question(
-                self,
-                "Salvar Alterações",
-                f"Deseja salvar as alterações em {self.tab_widget.tabText(index)}?",
-                QMessageBox.StandardButton.Save | 
-                QMessageBox.StandardButton.Discard | 
-                QMessageBox.StandardButton.Cancel
-            )
-            
-            if reply == QMessageBox.StandardButton.Save:
-                if not self.save_tab(index):
-                    return
-            elif reply == QMessageBox.StandardButton.Cancel:
+                self, "Salvar Alterações",
+                f"Deseja salvar as alterações em {self.tab_widget.tabText(index).removesuffix(' *')}?",
+                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard |
+                QMessageBox.StandardButton.Cancel)
+            if reply == QMessageBox.StandardButton.Cancel:
                 return
-        
-        widget = self.tab_widget.widget(index)
-        if widget:
-            widget.deleteLater()
-        
+            if reply == QMessageBox.StandardButton.Save and not self.save_tab(index):
+                return
         self.tab_widget.removeTab(index)
-        
-        self.remove_tab_data(index)
-        
+        editor.editor.release_index_buffer()
+        editor.deleteLater()
         if self.tab_widget.count() == 0:
             self.create_new_tab()
-    
-    def remove_tab_data(self, index):
-        """Remove os dados de uma aba"""
-        if index in self.file_paths:
-            del self.file_paths[index]
-        if index in self.unsaved_changes:
-            del self.unsaved_changes[index]
-        
-        new_file_paths = {}
-        new_unsaved_changes = {}
-        
-        for i in range(self.tab_widget.count()):
-            widget = self.tab_widget.widget(i)
-            if i < index:
-                new_file_paths[i] = self.file_paths.get(i)
-                new_unsaved_changes[i] = self.unsaved_changes.get(i, False)
-            elif i > index:
-                new_file_paths[i-1] = self.file_paths.get(i)
-                new_unsaved_changes[i-1] = self.unsaved_changes.get(i, False)
-        
-        self.file_paths = new_file_paths
-        self.unsaved_changes = new_unsaved_changes
-    
+
     def save_tab(self, index=None):
-        """Salva a aba especificada (ou a atual se None)"""
         if index is None:
             index = self.tab_widget.currentIndex()
-        
         editor = self.get_editor_at_index(index)
         if not editor:
             return False
-        
-        file_path = self.file_paths.get(index)
-        
-        if file_path:
-            success = editor.save_file()
-            if success:
-                self.unsaved_changes[index] = False
-                self.tab_widget.set_tab_modified(index, False)
-                self.file_saved.emit(file_path)
-                return True
-        else:
-            success = editor.save_file_as()
-            if success:
-                new_file_path = editor.current_file
-                self.file_paths[index] = new_file_path
-                self.unsaved_changes[index] = False
-                self.tab_widget.set_tab_filename(index, new_file_path)
-                self.tab_widget.set_tab_modified(index, False)
-                self.file_saved.emit(new_file_path)
-                return True
-        
-        return False
-    
-    def save_current_file(self):
-        """Salva o arquivo atual"""
-        return self.save_tab()
-    
-    def save_all_files(self):
-        """Salva todos os arquivos abertos"""
-        for index in range(self.tab_widget.count()):
-            if self.unsaved_changes.get(index, False):
-                if not self.save_tab(index):
-                    return False
+        had_path = bool(editor.current_file)
+        if not editor.save_file():
+            return False
+        self.tab_widget.set_tab_filename(index, editor.current_file)
+        if not had_path:
+            self.current_file_changed.emit(editor.current_file)
+        self.file_saved.emit(editor.current_file)
         return True
-    
+
+    def save_current_file(self):
+        return self.save_tab()
+
+    def save_current_file_as(self):
+        editor = self.get_current_editor()
+        if not editor or not editor.save_file_as():
+            return False
+        index = self.tab_widget.currentIndex()
+        self.tab_widget.set_tab_filename(index, editor.current_file)
+        self.file_saved.emit(editor.current_file)
+        self.current_file_changed.emit(editor.current_file)
+        return True
+
+    def save_all_files(self):
+        for i in range(self.tab_widget.count()):
+            ed = self.get_editor_at_index(i)
+            if ed and ed.is_modified and not self.save_tab(i):
+                return False
+        return True
+
     def open_file(self, file_path):
-        """Abre um arquivo em nova aba"""
-        for index, path in self.file_paths.items():
-            if path == file_path:
-                self.tab_widget.setCurrentIndex(index)
+        target = os.path.normcase(os.path.abspath(file_path))
+        for i, ed in enumerate(self._editors()):
+            if ed.current_file and os.path.normcase(os.path.abspath(ed.current_file)) == target:
+                self.tab_widget.setCurrentIndex(i)
                 return True
-        
+        # reaproveita a aba "Sem título" vazia e intacta
+        cur = self.get_current_editor()
+        reuse = (cur is not None and cur.current_file is None and not cur.is_modified
+                 and not cur.editor.toPlainText() and self.tab_widget.count() == 1)
         index = self.create_new_tab(file_path)
-        if index is not None:
-            self.tab_widget.setCurrentIndex(index)
-            return True
-        return False
-    
+        if index is None:
+            return False
+        self.tab_widget.setCurrentIndex(index)
+        if reuse:
+            self.tab_widget.removeTab(0)
+            cur.deleteLater()
+        return True
+
     def close_current_tab(self):
-        """Fecha a aba atual"""
-        current_index = self.tab_widget.currentIndex()
-        if current_index >= 0:
-            self.close_tab(current_index)
-    
+        i = self.tab_widget.currentIndex()
+        if i >= 0:
+            self.close_tab(i)
+
     def get_current_file(self):
-        """Retorna o arquivo atual"""
-        current_index = self.tab_widget.currentIndex()
-        return self.file_paths.get(current_index)
-    
+        ed = self.get_current_editor()
+        return ed.current_file if ed else None
+
     def has_unsaved_changes(self):
-        """Verifica se há alterações não salvas"""
-        return any(self.unsaved_changes.values())
+        return any(ed.is_modified for ed in self._editors())
+
+    def get_supported_file_types(self):
+        return FILE_FILTERS

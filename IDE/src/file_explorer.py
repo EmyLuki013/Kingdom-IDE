@@ -47,7 +47,8 @@ class FileExplorer(QDockWidget):
             "*.txt", "*.md", "*.json", "*.xml", 
             "*.bat", "*.sh", "*.vbs",
             "*.gitignore", "*.cmake", "CMakeLists.txt", "Makefile",
-            ".inl", "*.natvis", "*.clang-format"
+            ".inl", "*.natvis", "*.clang-format",
+            "*.env", ".env", "*.env.*", ".env.*", "*.ini", "*.cfg", "*.toml", "*.yaml", "*.yml"
         ]
     
     EXECUTABLE_EXTENSIONS = {
@@ -94,7 +95,7 @@ class FileExplorer(QDockWidget):
         
         self.tree = QTreeView()
         self.tree.setModel(self.proxy_model)
-        self.tree.setRootIndex(self.proxy_model.mapFromSource(self.model.index(self._root_path)))
+        self.tree.setRootIndex(self.proxy_model.mapFromSource(self.model.index(str(self._root_path))))
         self.tree.setAnimated(True)
         self.tree.setIndentation(20)
         self.tree.setSortingEnabled(True)
@@ -126,15 +127,15 @@ class FileExplorer(QDockWidget):
     def root_path(self, path):
         if os.path.exists(path):
             self._root_path = path
-            self.tree.setRootIndex(self.model.index(path))
+            self.tree.setRootIndex(self.model.index(str(path)))
             self.refresh_tree()
     
     def set_root_path(self, new_path):
         """Define um novo diretório raiz para o explorador de arquivos"""
         if os.path.exists(new_path):
             self._root_path = new_path
-            self.model.setRootPath(new_path)
-            root_index = self.proxy_model.mapFromSource(self.model.index(new_path))
+            self.model.setRootPath(str(new_path))
+            root_index = self.proxy_model.mapFromSource(self.model.index(str(new_path)))
             self.tree.setRootIndex(root_index)
             self.refresh_tree()
         
@@ -219,10 +220,10 @@ class FileExplorer(QDockWidget):
         root_path = self.model.rootPath()
         
         self.model.setRootPath("")
-        self.model.setRootPath(root_path)
+        self.model.setRootPath(str(root_path))
         
         if current_path:
-            source_index = self.model.index(current_path)
+            source_index = self.model.index(str(current_path))
             proxy_index = self.proxy_model.mapFromSource(source_index)
             self.tree.setCurrentIndex(proxy_index)
     
@@ -487,7 +488,7 @@ class FileExplorer(QDockWidget):
                         child_index = self.proxy_model.index(i, 0, index)
                         collect_expanded(child_index)
             
-            root_index = self.proxy_model.mapFromSource(self.model.index(root))
+            root_index = self.proxy_model.mapFromSource(self.model.index(str(root)))
             if root_index.isValid():
                 collect_expanded(root_index)
             
@@ -498,7 +499,7 @@ class FileExplorer(QDockWidget):
                 current_path = self.model.filePath(source_index)
             
             self.model.setRootPath("")
-            self.model.setRootPath(root)
+            self.model.setRootPath(str(root))
             
             def restore_expansion(index):
                 source_index = self.proxy_model.mapToSource(index)
@@ -513,7 +514,7 @@ class FileExplorer(QDockWidget):
                 restore_expansion(root_index)
             
             if current_path:
-                source_index = self.model.index(current_path)
+                source_index = self.model.index(str(current_path))
                 if source_index.isValid():
                     proxy_index = self.proxy_model.mapFromSource(source_index)
                     self.tree.setCurrentIndex(proxy_index)
