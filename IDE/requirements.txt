@@ -2,3 +2,4 @@ pyside6
 chardet
 jedi
 customrp-core
+github-copilot-sdk

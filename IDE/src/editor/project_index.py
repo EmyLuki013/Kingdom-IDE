@@ -13,14 +13,17 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sys
+import threading
 import time
 import tokenize
+from collections import OrderedDict
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Dict, List, Optional
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 MAX_FILE_BYTES = 2_000_000
 MAX_FILES = 25_000
 SOURCE_EXTS = (".py", ".pyi", ".pyw")
@@ -32,6 +35,14 @@ DEFAULT_IGNORE_DIRS = {
 
 
 # ======================================================================= modelo
+_QUALIFIER = re.compile(r"\b(?:[A-Za-z_]\w*\.)+(?=[A-Za-z_])")
+
+
+def short_ann(text):
+    """'PySide6.QtGui.QColor | None' -> 'QColor | None' (só para exibição)."""
+    return _QUALIFIER.sub("", text) if text else text
+
+
 @dataclass
 class ParamInfo:
     name: str
@@ -43,7 +54,7 @@ class ParamInfo:
         prefix = {"var": "*", "kwvar": "**"}.get(self.kind, "")
         s = prefix + self.name
         if self.annotation:
-            s += f": {self.annotation}"
+            s += f": {short_ann(self.annotation)}"
         if self.default is not None:
             s += (" = " if self.annotation else "=") + self.default
         return s
@@ -108,7 +119,7 @@ class FunctionInfo:
         ps = self.params[1:] if drop_first and self.params else self.params
         out = f"({', '.join(p.render() for p in ps)})"
         if self.returns:
-            out += f" -> {self.returns}"
+            out += f" -> {short_ann(self.returns)}"
         return out
 
 
@@ -163,6 +174,7 @@ class ModuleInfo:
     size: int = 0
     partial: bool = False        # arquivo com erro de sintaxe (extração parcial)
     live: bool = False           # veio de um buffer aberto (não do disco)
+    external: bool = False       # pacote instalado (venv), indexado sob demanda
 
     @property
     def import_name(self):
@@ -215,14 +227,14 @@ def module_from_dict(d):
 
 
 # ============================================================ leitura / parse
-def read_source(path):
+def read_source(path, limit=MAX_FILE_BYTES):
     """Lê um arquivo-fonte respeitando o cookie de encoding. None se grande demais."""
     try:
         with open(path, "rb") as f:
-            raw = f.read(MAX_FILE_BYTES + 1)
+            raw = f.read(limit + 1)
     except OSError:
         return None
-    if len(raw) > MAX_FILE_BYTES:
+    if len(raw) > limit:
         return None
     try:
         import io
@@ -265,12 +277,15 @@ def _unparse(node, limit=300):
     return s if len(s) <= limit else s[:limit]
 
 
+_DOC_LIMIT = [2500]
+
+
 def _doc(node):
     try:
         d = ast.get_docstring(node, clean=True) or ""
     except Exception:
         d = ""
-    return d[:2500]
+    return d[:_DOC_LIMIT[0]]
 
 
 def _flatten(body):
@@ -338,7 +353,7 @@ def _import_rec(node, alias=None):
     return ImportRec("from", node.module or "", alias.name, alias.asname, node.level or 0, node.lineno)
 
 
-def _extract_function(node, cls_node_selfattrs=None):
+def _extract_function(node, light=False):
     a = node.args
     params = []
     defaults = [None] * (len(a.posonlyargs) + len(a.args) - len(a.defaults)) + list(a.defaults)
@@ -365,7 +380,11 @@ def _extract_function(node, cls_node_selfattrs=None):
     locs: Dict[str, List[AssignRec]] = {}
     self_attrs = []
     selfname = params[0].name if params and params[0].kind in ("pos", "posonly") else None
+    if light and node.name != "__init__":     # pacotes de terceiros: só estrutura, sem corpo
+        return fn, []
     for n in _iter_local_nodes(node.body):
+        if light and not isinstance(n, (ast.Assign, ast.AnnAssign)):
+            continue
         if isinstance(n, ast.Assign):
             expr = _unparse(n.value)
             for t in n.targets:
@@ -404,9 +423,10 @@ def _extract_function(node, cls_node_selfattrs=None):
                 fn.return_exprs.append(e)
         elif isinstance(n, (ast.Yield, ast.YieldFrom)):
             fn.is_generator = True
-    for name, recs in locs.items():
-        recs.sort(key=lambda r: r.line)
-        fn.locals[name] = recs[-8:]
+    if not light:
+        for name, recs in locs.items():
+            recs.sort(key=lambda r: r.line)
+            fn.locals[name] = recs[-8:]
     return fn, self_attrs
 
 
@@ -425,7 +445,7 @@ def _add_method(methods, fn):
     methods[fn.name] = fn
 
 
-def _extract_class(node, qual, module):
+def _extract_class(node, qual, module, light=False):
     ci = ClassInfo(
         name=node.name, qualname=qual, bases=[_unparse(b, 100) for b in node.bases],
         keywords={k.arg: _unparse(k.value, 80) for k in node.keywords if k.arg},
@@ -434,7 +454,7 @@ def _extract_class(node, qual, module):
     body = list(_flatten(node.body))
     for i, st in enumerate(body):
         if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            fn, self_attrs = _extract_function(st)
+            fn, self_attrs = _extract_function(st, light)
             _add_method(ci.methods, fn)
             for name, rec in self_attrs:
                 at = ci.attrs.get(name)
@@ -445,7 +465,7 @@ def _extract_class(node, qual, module):
                 if len(at.values) < 6 and (rec.expr or rec.ann):
                     at.values.append(rec)
         elif isinstance(st, ast.ClassDef):
-            ci.classes[st.name] = _extract_class(st, f"{qual}.{st.name}", module)
+            ci.classes[st.name] = _extract_class(st, f"{qual}.{st.name}", module, light)
         elif isinstance(st, (ast.Assign, ast.AnnAssign)):
             nxt = body[i + 1] if i + 1 < len(body) else None
             doc = ""
@@ -481,11 +501,13 @@ def _class_assign(ci, st, doc):
                 at.doc = doc
 
 
-def extract_module(source, path, name, rel_name, is_package_member=False):
+def extract_module(source, path, name, rel_name, is_package_member=False, light=False):
     mod = ModuleInfo(name=name, rel_name=rel_name, path=path,
                      is_package=os.path.basename(path).startswith("__init__."),
-                     is_stub=path.endswith(".pyi"), is_package_member=is_package_member)
-    tree, partial = parse_tolerant(source)
+                     is_stub=path.endswith(".pyi"), is_package_member=is_package_member,
+                     external=light)
+    _DOC_LIMIT[0] = 700 if light else 2500
+    tree, partial = parse_tolerant(source, 3 if light else 15)
     mod.partial = partial
     if tree is None:
         mod.partial = True
@@ -501,9 +523,9 @@ def extract_module(source, path, name, rel_name, is_package_member=False):
                 local = al.asname or (al.name.split(".")[0] if isinstance(st, ast.Import) else al.name)
                 mod.imports[local] = _import_rec(st, al)
         elif isinstance(st, ast.ClassDef):
-            mod.classes[st.name] = _extract_class(st, st.name, mod)
+            mod.classes[st.name] = _extract_class(st, st.name, mod, light)
         elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            fn, _ = _extract_function(st)
+            fn, _ = _extract_function(st, light)
             _add_method(mod.functions, fn)
         elif isinstance(st, (ast.Assign, ast.AnnAssign)):
             nxt = body[i + 1] if i + 1 < len(body) else None
@@ -526,6 +548,344 @@ def extract_module(source, path, name, rel_name, is_package_member=False):
     return mod
 
 
+
+# ===================================================== pacotes instalados (venv)
+VENV_NAMES = ("venv", ".venv", "env", ".env", "virtualenv")
+EXT_PY_LIMIT = 1_500_000          # arquivos .py de terceiros maiores que isso são ignorados
+EXT_PYI_LIMIT = 8_000_000         # stubs (.pyi) podem ser enormes (ex.: PySide6)
+EXT_MAX_UNITS = 150_000           # orçamento de memória (classes+métodos+funções) do cache em RAM
+_SKIP_ENTRIES = ("__pycache__", "_distutils_hack", "pip", "setuptools", "pkg_resources", "wheel")
+
+
+def _site_dirs(venv):
+    out = []
+    win = os.path.join(venv, "Lib", "site-packages")
+    if os.path.isdir(win):
+        out.append(win)
+    for lib in ("lib", "lib64"):
+        base = os.path.join(venv, lib)
+        if os.path.isdir(base):
+            try:
+                for d in sorted(os.listdir(base)):
+                    sp = os.path.join(base, d, "site-packages")
+                    if d.startswith("python") and os.path.isdir(sp):
+                        out.append(sp)
+            except OSError:
+                pass
+    return out
+
+
+def find_venv(root):
+    """Procura um ambiente virtual dentro do diretório de trabalho.
+    Retorna (pasta_do_venv, [pastas site-packages]) ou None."""
+    cands = []
+    for n in VENV_NAMES:
+        p = os.path.join(root, n)
+        if os.path.isdir(p):
+            cands.append(p)
+    try:
+        for e in os.scandir(root):
+            if e.is_dir(follow_symlinks=False) and e.name not in VENV_NAMES \
+                    and os.path.isfile(os.path.join(e.path, "pyvenv.cfg")):
+                cands.append(e.path)
+    except OSError:
+        pass
+    for c in cands:
+        sites = _site_dirs(c)
+        if sites:
+            return c, sites
+    return None
+
+
+def _has_py(d):
+    try:
+        with os.scandir(d) as it:
+            for i, e in enumerate(it):
+                if e.name.endswith((".py", ".pyi")) or (e.is_dir() and not e.name.startswith("__")):
+                    return True
+                if i > 60:
+                    break
+    except OSError:
+        pass
+    return False
+
+
+def _weight(m):
+    def cw(c):
+        return 1 + len(c.methods) + len(c.attrs) + sum(cw(n) for n in c.classes.values())
+    return 1 + sum(cw(c) for c in m.classes.values()) + len(m.functions) + len(m.variables)
+
+
+class ExternalIndex:
+    """Pacotes instalados num venv, indexados SOB DEMANDA.
+
+    Ao iniciar só lista os nomes do site-packages (um scandir). Um módulo só é lido
+    quando algo o importa; a extração é 'leve' (sem corpo de funções), fica em cache
+    no disco (um arquivo por módulo) e na memória (LRU com orçamento fixo)."""
+
+    def __init__(self, venv_dir, site_dirs, cache_dir):
+        self.venv_dir = venv_dir
+        self.site_dirs = [Path(d) for d in site_dirs]
+        self.catalog = {}              # nome de topo -> site-packages onde mora
+        self.stubs = {}                # nome -> site-packages que tem 'nome-stubs'
+        self.compiled = set()          # só extensões compiladas (.pyd/.so), sem fonte
+        self.cache_dir = Path(cache_dir) / ("ext_" + hashlib.sha1(
+            _norm(venv_dir).encode("utf-8")).hexdigest()[:12])
+        self.mods = OrderedDict()      # LRU: caminho normalizado -> ModuleInfo
+        self.units = 0
+        self._missing = set()
+        self._lock = threading.RLock()
+        self.on_event = None           # callback(str) -> mensagens de progresso
+        self.stats = {"packages": 0, "loaded": 0, "parsed": 0, "from_cache": 0, "seconds": 0.0}
+        self._scan_catalog()
+
+    # -------------------------------------------------------------- catálogo
+    def _scan_catalog(self):
+        for site in self.site_dirs:
+            try:
+                entries = list(os.scandir(site))
+            except OSError:
+                continue
+            for e in entries:
+                n = e.name
+                if n.startswith((".", "_")) or n in _SKIP_ENTRIES:
+                    continue
+                if e.is_dir():
+                    if n.endswith((".dist-info", ".egg-info", ".data", ".libs")):
+                        continue
+                    if n.endswith("-stubs"):
+                        self.stubs.setdefault(n[:-6], site)
+                    elif n.isidentifier():
+                        self.catalog.setdefault(n, site)
+                else:
+                    stem, _, ext = n.partition(".")
+                    if not stem.isidentifier():
+                        continue
+                    if ext in ("py", "pyi"):
+                        self.catalog.setdefault(stem, site)
+                    elif ext.endswith(("pyd", "so")):
+                        self.compiled.add(stem)
+        self.stats["packages"] = len(self.catalog)
+
+    def names(self):
+        return sorted(set(self.catalog) | set(self.compiled))
+
+    # ------------------------------------------------------------ caminhos
+    @staticmethod
+    def _entry(d, part):
+        """Arquivo (ou pasta namespace) do módulo `part` dentro do diretório `d`."""
+        sub = Path(d) / part
+        for c in ("__init__.pyi", "__init__.py"):
+            f = sub / c
+            if f.is_file():
+                return f
+        for ext in (".pyi", ".py"):
+            f = Path(d) / (part + ext)
+            if f.is_file():
+                return f
+        if sub.is_dir() and _has_py(sub):
+            return sub
+        return None
+
+    def _walk(self, d, parts):
+        cur = self._entry(d, parts[0])
+        for part in parts[1:]:
+            if cur is None:
+                return None
+            if cur.is_dir():
+                base = cur
+            elif cur.name.startswith("__init__."):
+                base = cur.parent
+            else:
+                return None
+            cur = self._entry(base, part)
+        return cur
+
+    def path_for(self, dotted):
+        parts = dotted.split(".")
+        site = self.catalog.get(parts[0])
+        if site is None:
+            return None
+        stub_site = self.stubs.get(parts[0])
+        if stub_site is not None:
+            hit = self._walk(stub_site, [parts[0] + "-stubs"] + parts[1:])
+            if hit is not None:
+                return hit
+        return self._walk(site, parts)
+
+    def _name_for(self, path):
+        p = Path(path)
+        for site in self.site_dirs:
+            try:
+                rel = p.relative_to(site)
+            except ValueError:
+                continue
+            parts = list(rel.with_suffix("").parts) if p.is_file() or p.suffix else list(rel.parts)
+            if parts and parts[-1] == "__init__":
+                parts.pop()
+            if parts and parts[0].endswith("-stubs"):
+                parts[0] = parts[0][:-6]
+            return ".".join(parts)
+        return p.stem
+
+    # --------------------------------------------------------------- carga
+    def _cache_path(self, key):
+        return self.cache_dir / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:20] + ".json.gz")
+
+    def load(self, path, name=None):
+        if path is None:
+            return None
+        path = Path(path)
+        key = _norm(str(path))
+        with self._lock:
+            m = self.mods.get(key)
+            if m is not None:
+                self.mods.move_to_end(key)
+                return m
+            if key in self._missing:
+                return None
+            name = name or self._name_for(path)
+            if path.is_dir():
+                m = ModuleInfo(name=name, rel_name=name, path=str(path / "__init__.py"),
+                               is_package=True, is_package_member=True, external=True, partial=False)
+            elif path.suffix in (".py", ".pyi"):
+                m = self._load_file(path, key, name)
+            else:
+                m = None
+            if m is None:
+                self._missing.add(key)
+                return None
+            self.mods[key] = m
+            self.units += _weight(m)
+            self.stats["loaded"] = len(self.mods)
+            self._evict()
+            return m
+
+    def _load_file(self, path, key, name):
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        cf = self._cache_path(key)
+        try:
+            with gzip.open(cf, "rt", encoding="utf-8") as fh:
+                d = json.load(fh)
+            if d.get("v") == CACHE_VERSION and d.get("m") == st.st_mtime_ns and d.get("s") == st.st_size:
+                m = module_from_dict(d["d"])
+                m.name = m.rel_name = name
+                self.stats["from_cache"] += 1
+                return m
+        except (OSError, ValueError, KeyError, EOFError):
+            pass
+        t0 = time.time()
+        if self.on_event:
+            self.on_event(f"venv: analisando {name}…")
+        src = read_source(str(path), EXT_PYI_LIMIT if path.suffix == ".pyi" else EXT_PY_LIMIT)
+        if src is None:
+            return None
+        try:
+            m = extract_module(src, str(path), name, name, True, light=True)
+        except Exception:
+            return None
+        m.external = True
+        m.mtime_ns, m.size = st.st_mtime_ns, st.st_size
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp = cf.with_suffix(".tmp")
+            with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as fh:
+                json.dump({"v": CACHE_VERSION, "m": st.st_mtime_ns, "s": st.st_size, "p": str(path),
+                           "d": asdict(m)}, fh, separators=(",", ":"))
+            os.replace(tmp, cf)
+        except OSError:
+            pass
+        self.stats["parsed"] += 1
+        self.stats["seconds"] = round(self.stats["seconds"] + time.time() - t0, 3)
+        return m
+
+    def _evict(self):
+        while self.units > EXT_MAX_UNITS and len(self.mods) > 1:
+            _, old = self.mods.popitem(last=False)
+            self.units -= _weight(old)
+        self.stats["loaded"] = len(self.mods)
+
+    # ----------------------------------------------------------- consultas
+    def find(self, dotted):
+        if not dotted:
+            return None
+        top = dotted.split(".")[0]
+        if top not in self.catalog:
+            return None
+        return self.load(self.path_for(dotted), dotted)
+
+    def find_relative(self, name, level, from_mod):
+        base = Path(os.path.dirname(from_mod.path))
+        for _ in range(level - 1):
+            base = base.parent
+        parts = name.split(".") if name else []
+        if not parts:
+            for c in ("__init__.pyi", "__init__.py"):
+                if (base / c).is_file():
+                    return self.load(base / c)
+            return None
+        cur = self._entry(base, parts[0])
+        for part in parts[1:]:
+            if cur is None:
+                return None
+            b = cur if cur.is_dir() else (cur.parent if cur.name.startswith("__init__.") else None)
+            cur = self._entry(b, part) if b else None
+        return self.load(cur)
+
+    def submodule(self, mod, name):
+        if not mod.is_package:
+            return None
+        return self.load(self._entry(Path(mod.path).parent, name))
+
+    def list_submodules(self, mod):
+        out = set()
+        if not mod.is_package:
+            return []
+        try:
+            for e in os.scandir(Path(mod.path).parent):
+                n = e.name
+                if n.startswith("_"):
+                    continue
+                if e.is_dir():
+                    if n.isidentifier() and _has_py(e.path):
+                        out.add(n)
+                elif n.endswith((".py", ".pyi")):
+                    out.add(n.split(".")[0])
+        except OSError:
+            pass
+        return sorted(out)
+
+    def peek(self, dotted):
+        """Módulo só se já estiver em memória (não lê nada)."""
+        p = self.path_for(dotted)
+        return self.mods.get(_norm(str(p))) if p is not None else None
+
+    def clear_memory(self):
+        with self._lock:
+            self.mods.clear()
+            self._missing.clear()
+            self.units = 0
+            self.stats["loaded"] = 0
+
+    def clear_disk(self):
+        try:
+            for f in self.cache_dir.glob("*.json.gz"):
+                f.unlink()
+        except OSError:
+            pass
+
+    def site_rel(self, path):
+        for site in self.site_dirs:
+            try:
+                return str(Path(path).relative_to(site)).replace("\\", "/")
+            except ValueError:
+                continue
+        return str(path)
+
+
 # ================================================================ o índice
 def _norm(p):
     return os.path.normcase(os.path.abspath(p))
@@ -538,8 +898,13 @@ def default_cache_dir():
 class ProjectIndex:
     """Banco de dados da estrutura dos arquivos Python de um diretório."""
 
-    def __init__(self, root, ignore_dirs=None, cache_dir=None):
+    def __init__(self, root, ignore_dirs=None, cache_dir=None, use_venv=True):
         self.root = os.path.abspath(root)
+        self.use_venv = use_venv
+        self.external: Optional[ExternalIndex] = None
+        self.venv_dir = None
+        self.on_event = None
+        self._seen_imports = set()
         self.ignore_dirs = set(DEFAULT_IGNORE_DIRS) | set(ignore_dirs or ())
         self.cache_dir = Path(cache_dir) if cache_dir else default_cache_dir()
         self.modules: Dict[str, ModuleInfo] = {}        # caminho normalizado -> módulo
@@ -645,6 +1010,7 @@ class ProjectIndex:
     def scan(self, force=False, progress=None, cancelled=None, use_cache=True):
         """Varre o diretório. Reaproveita do cache os arquivos que não mudaram."""
         t0 = time.time()
+        self._setup_external(force)
         cached = {} if (force or not use_cache) else (self._existing_entries() or self.load_cache())
         files = self._walk()
         total = len(files)
@@ -683,6 +1049,23 @@ class ProjectIndex:
         if parsed or len(new_modules) != len(cached):
             self.save_cache()
         return True
+
+    def _setup_external(self, force=False):
+        """Descobre o venv do diretório de trabalho (só o catálogo de nomes; nada é parseado)."""
+        if not self.use_venv:
+            self.external = self.venv_dir = None
+            return
+        if self.external is not None and not force:
+            return
+        found = find_venv(self.root)
+        if not found:
+            self.external = self.venv_dir = None
+            return
+        self.venv_dir = found[0]
+        self.external = ExternalIndex(found[0], found[1], self.cache_dir)
+        self.external.on_event = lambda msg: self.on_event(msg) if self.on_event else None
+        if force:
+            self.external.clear_disk()
 
     def _existing_entries(self):
         return {m.path: (m.mtime_ns, m.size, m) for m in self.modules.values() if not m.live}
@@ -777,6 +1160,25 @@ class ProjectIndex:
         return self.modules.get(_norm(path))
 
     def find_module(self, name, level=0, from_mod=None):
+        """Resolve um módulo: arquivos do projeto primeiro; depois pacotes do venv."""
+        ext = self.external
+        if from_mod is not None and from_mod.external:      # dentro de um pacote instalado
+            if ext is None:
+                return None
+            return ext.find_relative(name, level, from_mod) if level else ext.find(name)
+        hit = self._find_project(name, level, from_mod, allow_suffix=False)
+        if hit is not None or level:
+            return hit
+        if ext is not None:
+            hit = ext.find(name)
+            if hit is not None:
+                return hit
+        return self._find_project(name, level, from_mod, allow_suffix=True)
+
+    def find_external(self, name):
+        return self.external.find(name) if self.external and name else None
+
+    def _find_project(self, name, level, from_mod, allow_suffix):
         """Resolve o nome de um módulo (absoluto ou relativo) para um ModuleInfo do projeto."""
         if level and from_mod is not None:
             base = os.path.dirname(from_mod.path)
@@ -794,6 +1196,8 @@ class ProjectIndex:
             hit = self.by_modpath.get(os.path.normcase(os.path.abspath(target)))
             if hit:
                 return hit
+        if not allow_suffix:
+            return None
         # sufixo (ex.: src/engine/x.py importado como engine.x)
         last = name.split(".")
         suffix = "." + name
@@ -812,6 +1216,8 @@ class ProjectIndex:
 
     def submodule(self, mod, name):
         """Submódulo `name` de um pacote."""
+        if mod.external:
+            return self.external.submodule(mod, name) if self.external else None
         if mod.is_package:
             base = os.path.dirname(mod.path)
             hit = self.by_modpath.get(os.path.normcase(os.path.abspath(os.path.join(base, name))))
@@ -836,6 +1242,36 @@ class ProjectIndex:
                 out[Path(m.path).stem] = m
         return out
 
+    def submodule_names(self, mod):
+        if mod.external:
+            return self.external.list_submodules(mod) if self.external else []
+        return sorted(self.submodules(mod))
+
+    def external_names(self):
+        return self.external.names() if self.external else []
+
+    def prefetch_imports(self, source):
+        """Carrega (em segundo plano) os pacotes do venv que o arquivo importa."""
+        ext = self.external
+        if ext is None:
+            return 0
+        import re
+        names = set()
+        for m in re.finditer(r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([\w., \t]+))",
+                             source, re.M):
+            if m.group(1):
+                names.add(m.group(1))
+            else:
+                for part in m.group(2).split(","):
+                    names.add(part.strip().split(" ")[0])
+        n = 0
+        for name in sorted(names):
+            if name and name not in self._seen_imports and name.split(".")[0] in ext.catalog:
+                self._seen_imports.add(name)
+                if ext.find(name) is not None:
+                    n += 1
+        return n
+
     def import_name_for(self, target, from_path=None):
         """Nome a usar em `from X import Nome` para chegar em `target`."""
         if from_path and os.path.normcase(os.path.dirname(target.path)) == \
@@ -855,8 +1291,11 @@ class ProjectIndex:
 
     def describe(self):
         s = self.stats
-        return (f"{s['files']} arquivos, {s['classes']} classes, {s['functions']} funções/métodos"
-                f" ({s['scan_seconds']}s, {s['from_cache']} do cache)")
+        out = (f"{s['files']} arquivos, {s['classes']} classes, {s['functions']} funções/métodos"
+               f" ({s['scan_seconds']}s, {s['from_cache']} do cache)")
+        if self.external:
+            e = self.external.stats
+            out += (f" · venv '{os.path.basename(self.venv_dir)}': {e['packages']} pacotes "
+                    f"({e['loaded']} carregados)")
+        return out
 
-
-import threading  # noqa: E402  (usado por quem compartilha o índice entre threads)

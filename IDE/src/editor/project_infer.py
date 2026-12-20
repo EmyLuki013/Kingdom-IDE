@@ -121,6 +121,9 @@ class Resolver:
 
     # ---------------------------------------------------------- utilidades
     def rel(self, mod):
+        ext = self.index.external
+        if mod.external and ext is not None:
+            return "[venv] " + ext.site_rel(mod.path)
         try:
             return os.path.relpath(mod.path, self.index.root).replace("\\", "/")
         except ValueError:
@@ -814,28 +817,62 @@ class ProjectEngine:
             return self._ext_items([t.obj], t.inst, set())
         return []
 
-    def module_items(self, R, mod):
+    @staticmethod
+    def _guess_kind(name, rec=None):
+        if rec is not None and rec.kind == "import":
+            return "module"
+        if name.isupper() and len(name) > 1:
+            return "constant"
+        return "class" if name[:1].isupper() else "function"
+
+    def module_items(self, R, mod, depth=0):
         items = []
+        seen = set()
         names = mod.all_names
+
+        def ok(n):
+            return not n.startswith("_") and (names is None or n in names)
+
         for n, c in mod.classes.items():
-            if n.startswith("_") or (names is not None and n not in names):
-                continue
-            items.append(Completion(n, "class", 0, detail=_short(", ".join(c.bases)),
-                                    doc=_doc_loader_text(n, c.doc, f"{R.rel(mod)}:{c.line}")))
+            if ok(n):
+                seen.add(n)
+                items.append(Completion(n, "class", 0, detail=_short(", ".join(c.bases)),
+                                        doc=_doc_loader_text(n, c.doc, f"{R.rel(mod)}:{c.line}")))
         for n, f in mod.functions.items():
-            if n.startswith("_") or (names is not None and n not in names):
-                continue
-            items.append(Completion(n, "function", 0, detail=_short(f.signature(), 46),
-                                    doc=_doc_loader_text(f"{n}{f.signature()}", f.doc, f"{R.rel(mod)}:{f.line}")))
+            if ok(n):
+                seen.add(n)
+                items.append(Completion(n, "function", 0, detail=_short(f.signature(), 46),
+                                        doc=_doc_loader_text(f"{n}{f.signature()}", f.doc, f"{R.rel(mod)}:{f.line}")))
         for n, v in mod.variables.items():
-            if n.startswith("_") or (names is not None and n not in names):
-                continue
-            ty = v.annotation or R.type_name(R.var_type(v, mod, None))
-            items.append(Completion(n, "constant" if n.isupper() and len(n) > 1 else "variable", 0,
-                                    detail=f": {_short(ty)}" if ty else "",
-                                    doc=_doc_loader_text(n, v.doc, f"{R.rel(mod)}:{v.line}")))
-        for n, sub in self.index.submodules(mod).items():
-            items.append(Completion(n, "module", 1, doc=_doc_loader_text(n, sub.doc, R.rel(sub))))
+            if ok(n):
+                seen.add(n)
+                ty = v.annotation or ("" if mod.external else R.type_name(R.var_type(v, mod, None)))
+                items.append(Completion(n, "constant" if n.isupper() and len(n) > 1 else "variable", 0,
+                                        detail=f": {_short(ty)}" if ty else "",
+                                        doc=_doc_loader_text(n, v.doc, f"{R.rel(mod)}:{v.line}")))
+        for n in self.index.submodule_names(mod):
+            if n not in seen:
+                seen.add(n)
+                items.append(Completion(n, "module", 1))
+        if mod.is_package or mod.external:
+            # nomes reexportados (`from .x import y`) — sem carregar os módulos de origem
+            for n, rec in mod.imports.items():
+                if n not in seen and ok(n):
+                    seen.add(n)
+                    items.append(Completion(n, self._guess_kind(n, rec), 1,
+                                            detail=f"de {_short(rec.module or '.', 30)}"))
+            for n in (names or []):
+                if n not in seen:
+                    seen.add(n)
+                    items.append(Completion(n, self._guess_kind(n), 1))
+            if depth < 2:
+                for st in mod.star_imports[:8]:
+                    src = self.index.find_module(st.module, st.level, mod)
+                    if src is not None and src is not mod:
+                        for it in self.module_items(R, src, depth + 1):
+                            if it.name not in seen and not it.name.startswith("_"):
+                                seen.add(it.name)
+                                items.append(it)
         return items
 
     # ---------------------------------------------------- nomes no escopo
@@ -1052,6 +1089,20 @@ class ProjectEngine:
                 if seg and not seg.startswith("_") and seg not in seen:
                     seen.add(seg)
                     out.append(Completion(seg, "module", 1))
+        ext = self.index.external
+        if ext is not None:                 # pacotes instalados no venv
+            if not parent:
+                for n in ext.names():
+                    if n not in seen:
+                        seen.add(n)
+                        out.append(Completion(n, "module", 2, detail="venv"))
+            elif parent.split(".")[0] in ext.catalog:
+                pm = ext.find(parent)
+                if pm is not None:
+                    for n in ext.list_submodules(pm):
+                        if n not in seen:
+                            seen.add(n)
+                            out.append(Completion(n, "module", 2, detail="venv"))
         return out
 
     def _import_names_items(self, R, modname, live):

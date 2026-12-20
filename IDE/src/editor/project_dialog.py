@@ -49,6 +49,20 @@ class ProjectIndexDialog(QDialog):
                 self._add(mi, f.name, "função", f.signature(), m.path, f.line)
             for v in m.variables.values():
                 self._add(mi, v.name, "variável", v.annotation or "", m.path, v.line)
+        ext = getattr(index, "external", None)
+        if ext is not None:
+            mods = list(ext.mods.values())
+            root = QTreeWidgetItem(self.tree, [f"[venv] {len(mods)} módulos carregados "
+                                               f"de {ext.stats['packages']} pacotes", "venv",
+                                               "carregados sob demanda"])
+            for m in sorted(mods, key=lambda m: m.name):
+                mi = self._add(root, m.name, "módulo", "", m.path, 1)
+                if mi is None:
+                    break
+                for c in m.classes.values():
+                    self._add_class(mi, c, m)
+                for f in m.functions.values():
+                    self._add(mi, f.name, "função", f.signature(), m.path, f.line)
 
     def _add_class(self, parent, c, m):
         ci = self._add(parent, c.name, "classe", ", ".join(c.bases), m.path, c.line)

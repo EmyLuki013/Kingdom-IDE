@@ -72,10 +72,22 @@ class KingdomIDE(QMainWindow):
         self.index_label = QLabel("")
         self.statusBar().addPermanentWidget(self.index_label)
         svc = intel_service()
+        svc.use_venv = self.venv_index_enabled()
         svc.indexStatus.connect(self.index_label.setText)
         svc.indexProgress.connect(lambda d, t: self.index_label.setText(f"Indexando… {d}/{t}") if d < t else None)
         if self.work_root_path:
             svc.set_project_root(self.work_root_path)
+
+    @staticmethod
+    def venv_index_enabled():
+        return QSettings("KingdomIDE", "Layout").value("index/venv", True, type=bool)
+
+    def toggle_venv_index(self, enabled):
+        """Liga/desliga a leitura (sob demanda) dos pacotes do venv do projeto."""
+        QSettings("KingdomIDE", "Layout").setValue("index/venv", bool(enabled))
+        intel_service().set_use_venv(enabled)
+        self.statusBar().showMessage("Pacotes do venv " + ("serão indexados sob demanda" if enabled
+                                                            else "não serão indexados"))
 
     def reindex_project(self):
         if not self.work_root_path:
@@ -259,6 +271,11 @@ class KingdomIDE(QMainWindow):
             act = QAction(label, self)
             act.triggered.connect(fn)
             tools_menu.addAction(act)
+        self.venv_action = QAction("Indexar pacotes do venv (sob demanda)", self)
+        self.venv_action.setCheckable(True)
+        self.venv_action.setChecked(self.venv_index_enabled())
+        self.venv_action.toggled.connect(self.toggle_venv_index)
+        tools_menu.addAction(self.venv_action)
         tools_menu.addSeparator()
         
         run_action = QAction("Executar Arquivo", self)

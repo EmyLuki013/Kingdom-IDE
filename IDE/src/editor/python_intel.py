@@ -16,7 +16,7 @@ from typing import Callable, List, Optional
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot, QCoreApplication
 
-from .project_index import ProjectIndex
+from .project_index import ProjectIndex, find_venv
 from .project_infer import ProjectEngine
 from .intel_common import (Completion, SignatureInfo, BLOCKED_MODULES as _BLOCKED, is_stdlib,
                            get_module, first_doc, safe_sig, kind_of, doc_loader,
@@ -562,10 +562,17 @@ class PythonIntelligence:
         self.project._live.clear()
         self.jedi_project = None
         if self.jedi and index is not None:
+            venv = None
+            if getattr(index, "use_venv", False):
+                found = find_venv(index.root)          # só olha nomes de pastas (barato)
+                venv = found[0] if found else None
             try:
-                self.jedi_project = self.jedi.Project(path=index.root)
+                self.jedi_project = self.jedi.Project(path=index.root, environment_path=venv)
             except Exception:
-                self.jedi_project = None
+                try:
+                    self.jedi_project = self.jedi.Project(path=index.root)
+                except Exception:
+                    self.jedi_project = None
 
     # ------------------------------------------------------------ completar
     def complete(self, source, line, col, path=None):
@@ -725,8 +732,14 @@ class _IndexWorker(QObject):
                 index.update_source(job[2], job[3])
             elif kind == "release":
                 index.release_buffer(job[2])
+            elif kind == "prefetch":
+                if index.prefetch_imports(job[2]):
+                    self.status.emit("Índice: " + index.describe())
             elif kind == "clear":
                 index.clear_cache()
+                if index.external:
+                    index.external.clear_disk()
+                    index.external.clear_memory()
                 self.status.emit("Cache do índice removido")
         except Exception as e:                      # nunca derrubar a thread
             self.status.emit(f"Erro no índice: {e}")
@@ -744,6 +757,8 @@ class IntelService(QObject):
         super().__init__()
         self.engine = PythonIntelligence()
         self.index = None
+        self.use_venv = True
+        self._last_prefetch = ""
         self._token = _Token()
         self._latest = {}
         self._thread = QThread()
@@ -759,6 +774,7 @@ class IntelService(QObject):
         self._index_job.connect(self._iworker.run)
         self._iworker.progress.connect(self.indexProgress)
         self._iworker.finished.connect(self.indexStatus)
+        self._iworker.finished.connect(self._after_scan)
         self._iworker.status.connect(self.indexStatus)
         self._ithread.start(QThread.Priority.LowPriority)
         app = QCoreApplication.instance()
@@ -792,9 +808,28 @@ class IntelService(QObject):
             self.engine.set_index(None)
             self.indexStatus.emit("")
             return
-        self.index = ProjectIndex(root)
+        self.index = ProjectIndex(root, use_venv=self.use_venv)
+        self.index.on_event = self.indexStatus.emit      # "venv: analisando X…" (thread-safe)
         self.engine.set_index(self.index)
         self._index_job.emit(("scan", self.index, force, self._token))
+
+    def set_use_venv(self, flag):
+        """Liga/desliga a indexação (sob demanda) dos pacotes do venv do projeto."""
+        flag = bool(flag)
+        if flag != self.use_venv:
+            self.use_venv = flag
+            if self.root:
+                self.set_project_root(self.root, force=True)
+
+    def prefetch(self, source):
+        """Pede para carregar (em segundo plano) os pacotes do venv importados neste código."""
+        self._last_prefetch = source
+        if self.index is not None and self.use_venv:
+            self._index_job.emit(("prefetch", self.index, source))
+
+    def _after_scan(self, _msg):
+        if self._last_prefetch:          # o venv só é descoberto durante o scan
+            self.prefetch(self._last_prefetch)
 
     def reindex(self):
         if self.root:

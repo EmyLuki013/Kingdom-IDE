@@ -121,6 +121,13 @@ class CodeEditor(QPlainTextEdit):
                                                 if self.is_python and self.file_path
                                                 and self.document().isModified() else None)
         self.document().modificationChanged.connect(self._on_modification_changed)
+        # pré-carrega (sob demanda, em segundo plano) os pacotes do venv que o arquivo importa
+        self._prefetch_timer = QTimer(self)
+        self._prefetch_timer.setSingleShot(True)
+        self._prefetch_timer.setInterval(1200)
+        self._prefetch_timer.timeout.connect(self._prefetch_imports)
+        self.document().contentsChanged.connect(lambda: self._prefetch_timer.start()
+                                                if self.is_python and self.file_path else None)
 
         # diagnósticos de sintaxe
         self._diag_timer = QTimer(self)
@@ -213,6 +220,10 @@ class CodeEditor(QPlainTextEdit):
     def _push_buffer(self):
         if self.is_python and self.file_path and self.document().isModified():
             self._ensure_service().update_buffer(self.file_path, self.toPlainText())
+
+    def _prefetch_imports(self):
+        if self.is_python and self.file_path:
+            self._ensure_service().prefetch(self.toPlainText())
 
     def _on_modification_changed(self, modified):
         if modified:
